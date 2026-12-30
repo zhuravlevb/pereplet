@@ -65,7 +65,8 @@ export function mediaField(type, original, images, poster = false) {
             ? t('Изображение, по желанию', 'Image, optional')
             : t('Изображения', 'Images')
     const hint = poster
-      ? t('JPEG или PNG до 10 МиБ', 'JPEG or PNG up to 10 MiB')
+      ? html`<abbr title=".jpg, .jpeg">JPEG</abbr> ${t('или', 'or')} <abbr title=".png">PNG</abbr>
+          ${t('до 10 МиБ', 'up to 10 MiB')}`
       : {
           audio: t(
             'От 1 до 30 файлов MP3 или WAV, каждый до 30 минут и 128 МиБ.',

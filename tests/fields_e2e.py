@@ -126,6 +126,8 @@ def scenario(page, service, settings):
                 if kind == "dual_greeting":
                     modal.locator(".fields select").last.select_option("compact")
                 if kind == "model":
+                    expect(modal.locator('.media-field abbr[title=".jpg, .jpeg"]')).to_have_text("JPEG")
+                    expect(modal.locator('.media-field abbr[title=".png"]')).to_have_text("PNG")
                     shot("50-new-model")
             if kind == "projects":
                 field("project_ids").fill(
