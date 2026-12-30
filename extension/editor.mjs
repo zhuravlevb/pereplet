@@ -2,278 +2,1131 @@
 // Restrict operations to the active editor's own native API. Never return private
 // request headers, account identifiers, signed URLs or raw site errors. Only snapshot
 // and media return content, for an explicit reverse transfer from the bound tab.
-export async function inEditor(job, realm = globalThis) {
-  const {location, document, localStorage} = realm
-  const reading = job.op === 'snapshot' || job.op === 'media'
-  const article = reading && job.article === true
+export function inEditor(job, realm = globalThis) {
   class Stop extends Error {}
-  function must(ok, msg) { if (!ok) throw new Stop(msg) }
-  const changed = code => 'Не удалось распознать редактор [HSE-'+code+']. Обновите страницу черновика и откройте расширение заново.'
-  const conflict = 'Проект изменился. Перенос остановлен. Сравните версии перед продолжением.'
-  const delay = ms => new Promise(resolve=>setTimeout(resolve, ms))
-  const id = job.project
-  function guard() {
-    must(location.origin === 'https://hsedesign.ru' && /^[a-f0-9]{32}$/i.test(id)
-      && (article ? /^\/project\/(?:[^/]+-)?([0-9a-f]{32})\/?$/i.exec(location.pathname)?.[1] === id
-        : location.pathname.replace(/\/$/,'') === '/edit/' + id), 'Вкладка открыла другую страницу. Вернитесь к черновику и нажмите значок Pereplet.')
-    if (!article) must(document.querySelector('#root .project-edit-longread'), 'Откройте редактируемый лонгрид и дождитесь его загрузки.')
+  function must(ok, msg) {
+    if (!ok) throw new Stop(msg)
   }
+  const changed = (code) =>
+    'Не удалось распознать редактор [HSE-' +
+    code +
+    ']. Обновите страницу черновика и откройте расширение заново.'
+  const conflict = 'Проект изменился. Перенос остановлен. Сравните версии перед продолжением.'
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   async function deadline(p, ms) {
     let timer
     try {
-      return await Promise.race([p, new Promise((_,reject)=>{
-        timer=setTimeout(()=>reject(new Stop('Сайт не ответил вовремя. Проверьте, что сохранилось в черновике.')),ms)
-      })])
-    } finally { clearTimeout(timer) }
+      return await Promise.race([
+        p,
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Stop('Сайт не ответил вовремя. Проверьте, что сохранилось в черновике.')),
+            ms,
+          )
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
   }
-  try {
-    guard()
-    must(reading || ['inspect','upload','append','verify'].includes(job.op), 'Такой операции нет.')
-    // Use the site's loaded modules. Check stable code markers before calling
-    // them. No persistent hook, patched fetch, eval, or arbitrary request method.
-    let load
-    const chunks = realm.webpackChunkburgundy_geography_desktop
-    must(Array.isArray(chunks),changed('RUNTIME'))
-    const request = [['hse-draft-' + crypto.randomUUID()],{}, r => { load = r }]
-    chunks.push(request)
-    if (chunks.at(-1) === request) chunks.pop()
-    must(typeof load === 'function' && load.m, changed('RUNTIME'))
-    // Rspack renumbers factories when the site is rebuilt. Match the three
-    // roles in one pass, without executing candidates or guessing on ties.
-    const signatures = [
-      ['API', ['.ProjectAPI=', '.Endpoints=', '/api/project/Get', '/longreads', '/geograffee']],
-      ['BLOCKS', ['api/post/AddMany', 'api/post/GetMany', 'addLongReadPost', 'addManyLongReadPost']],
-      ['UPLOADER', ['.BRGUploader=', '/upload/', 'uploadURL']]
-    ]
-    if (reading) signatures.length = 1
-    const found = new Map()
-    for (const [key, factory] of Object.entries(load.m)) {
-      if (typeof factory !== 'function') continue
-      const source = Function.prototype.toString.call(factory)
-      for (const [role, markers] of signatures) {
-        if (!markers.every(marker => source.includes(marker))) continue
-        must(!found.has(role), changed(role+'-AMBIGUOUS'))
-        found.set(role, key)
+  // This is the entire translation boundary. Only explicitly named post fields
+  // cross it. In particular, never forward a raw additionalInfo object.
+  const problem = 'Проверьте поля и вложения блока.'
+  const fileId = (v) =>
+    typeof v === 'string' &&
+    /^[A-Za-z0-9_-]{1,160}$/.test(v) &&
+    !['string', 'loading', 'new', 'updating', '__proto__', 'constructor', 'prototype'].includes(v)
+  const plain = (s, limit, empty = false) =>
+    typeof s === 'string' &&
+    s.length <= limit &&
+    (empty || s.trim()) &&
+    !/[<>\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s)
+  const colorStyles = ['colored', 'medium', 'quote', 'link']
+  const charts = {
+    line: 'Линейная',
+    bar: 'Столбчатая',
+    pie: 'Круговая',
+    donut: 'Кольцевая',
+    scatter: 'Точечная',
+  }
+  const networks = ['telegram', 'vk', 'max', 'youtube', 'tiktok', 'pinterest', 'other']
+  const url = (v) => {
+    if (
+      typeof v !== 'string' ||
+      v.length > 2048 ||
+      !/^https:\/\/[^/?#@\s]+(?:[/?#]|$)/u.test(v) ||
+      /[\s\x00-\x1f\x7f<>"'\\]|&(?:#|[A-Za-z][A-Za-z0-9]*;)/u.test(v)
+    )
+      return false
+    try {
+      const u = new URL(v)
+      return u.hostname && !u.username && !u.password
+    } catch {
+      return false
+    }
+  }
+  function player(link, style) {
+    must(url(link), problem)
+    const audio =
+      /^https:\/\/(?:w\.soundcloud\.com\/player\/?\?|(?:[a-zA-Z0-9-]+\.)?bandcamp\.com\/EmbeddedPlayer\/|(?:[a-zA-Z0-9-]+\.)?mubert\.com\/)/.test(
+        link,
+      )
+    const embed =
+      /^https:\/\/(?:(?:www\.)?(?:rutube\.ru\/play\/embed\/|vk(?:video)?\.(?:ru|com)\/video_ext\.php\?)|player\.youku\.com\/embed\/|player\.bilibili\.com\/player\.html\?)/.test(
+        link,
+      )
+    const direct =
+      /^https:\/\/(?:(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/|kinescope\.io\/|bilibili\.com\/video\/)|(?:www\.|player\.)?vimeo\.com\/|v\.youku\.com\/v_show\/id_)/.test(
+        link,
+      )
+    must(style === 'podcast' ? audio : embed || direct, problem)
+    if (direct) return link
+    return (
+      '<iframe width="100%" height="' +
+      (audio ? '166' : '480') +
+      '" src="' +
+      link.replaceAll('&', '&amp;') +
+      '" allowfullscreen></iframe>'
+    )
+  }
+  function playerURL(text, style) {
+    // Read a supported iframe's src as data only. Do not copy event handlers,
+    // scripts, sandbox policy or arbitrary markup into the local document.
+    let link = text
+    if (/^<iframe\b/i.test(text)) {
+      const match = /^<iframe\s+([^<>]*)>\s*<\/iframe>$/i.exec(text)
+      must(match && !/\b(?:on[a-z]+|srcdoc)\s*=/i.test(match[1]), problem)
+      const src = [...match[1].matchAll(/(?:^|\s)src\s*=\s*(["'])(.*?)\1/gi)]
+      must(src.length === 1, problem)
+      link = src[0][2].replaceAll('&amp;', '&')
+    }
+    player(link, style)
+    return link
+  }
+  function info(obj) {
+    const data = obj?.additionalInfo
+    if (!Array.isArray(data)) return data && typeof data === 'object' ? data : {}
+    return Object.fromEntries(data.filter((v) => typeof v?.name === 'string').map((v) => [v.name, v.value]))
+  }
+  function parseField(s) {
+    return typeof s === 'string' ? JSON.parse(s) : s
+  }
+  function checkChart(x) {
+    const { columns, rows, colors, legend, chart_type } = x
+    must(
+      Object.hasOwn(charts, chart_type) &&
+        Array.isArray(columns) &&
+        columns.length >= 2 &&
+        columns.length <= 24 &&
+        columns.every((s) => plain(s, 100)) &&
+        Array.isArray(rows) &&
+        rows.length >= 2 &&
+        rows.length <= 1000 &&
+        rows.every(
+          (row) =>
+            Array.isArray(row) &&
+            row.length === columns.length &&
+            plain(row[0], 120) &&
+            row
+              .slice(1)
+              .every(
+                (v) => typeof v === 'string' && v.length <= 32 && /^[+-]?[0-9]+(?:[.,][0-9]+)?$/.test(v),
+              ),
+        ) &&
+        Array.isArray(colors) &&
+        colors.length >= 1 &&
+        colors.length <= 30 &&
+        colors.every((c) => /^#[\da-f]{6}$/i.test(c)) &&
+        ['top', 'bottom', 'left', 'right'].includes(legend),
+      problem,
+    )
+  }
+  function chartData(x, text) {
+    checkChart(x)
+    const columns = x.columns.map((title, i) => ({ id: 'c' + i, title }))
+    const rows = x.rows.map((row, i) => ({
+      id: 'r' + i,
+      cells: Object.fromEntries(columns.map(({ id }, j) => [id, row[j]])),
+    }))
+    return JSON.stringify({
+      columns,
+      rows,
+      chartType: charts[x.chart_type],
+      chartTitle: text,
+      chartSettings: { colorScheme: x.colors, legendPosition: x.legend },
+    })
+  }
+  function validateExtras(style, x) {
+    const fields = {
+      quote: ['author', 'source', 'url', 'marks'],
+      podcast: ['url'],
+      video: ['url'],
+      projects: ['project_ids'],
+      infographic: ['chart_type', 'columns', 'rows', 'colors', 'legend'],
+      card: ['card_ids'],
+      products: ['card_ids'],
+      link: ['url'],
+      dual_greeting: ['url', 'layout'],
+      questionnaire: ['questionnaire_id'],
+      socials: ['links'],
+    }
+    must(
+      Object.keys(x).every((k) => (fields[style] || []).includes(k)),
+      problem,
+    )
+    if ('url' in x) must(url(x.url), problem)
+    if (style === 'quote')
+      must(
+        plain(x.author, 59) &&
+          (!x.source || plain(x.source, 90)) &&
+          (!x.url || x.url.length <= 1000) &&
+          ['type1', 'type2', 'type3'].includes(x.marks),
+        problem,
+      )
+    if (style === 'video' || style === 'link' || style === 'dual_greeting') must(url(x.url), problem)
+    if (style === 'dual_greeting') must(['wide', 'compact'].includes(x.layout), problem)
+    if (style === 'projects')
+      must(
+        Array.isArray(x.project_ids) &&
+          x.project_ids.length &&
+          x.project_ids.length <= 100 &&
+          x.project_ids.every((v) => /^[a-f\d]{32}$/i.test(v)),
+        problem,
+      )
+    if (style === 'infographic') checkChart(x)
+    if (style === 'card' || style === 'products')
+      must(
+        Array.isArray(x.card_ids) &&
+          x.card_ids.length &&
+          x.card_ids.length <= (style === 'card' ? 1 : 100) &&
+          x.card_ids.every(fileId),
+        problem,
+      )
+    if (style === 'questionnaire') must(fileId(x.questionnaire_id), problem)
+    if (style === 'socials')
+      must(
+        Array.isArray(x.links) &&
+          x.links.length >= 1 &&
+          x.links.length <= 30 &&
+          x.links.every(
+            (v) =>
+              networks.includes(v.network) &&
+              url(v.url) &&
+              (!v.text || plain(v.text, 120)) &&
+              Object.keys(v).every((k) => ['network', 'url', 'text'].includes(k)),
+          ),
+        problem,
+      )
+  }
+  function encode(b, projectId, titleText = b.text) {
+    const { style, ids, anchor, color, caption, details: x = {}, names = [] } = b
+    let { text } = b
+    validateExtras(style, x)
+    const additionalInfo = [{ name: 'projectId', value: projectId }]
+    const add = (name, value) => additionalInfo.push({ name, value })
+    const post = {
+      style,
+      color,
+      anchorText: anchor,
+      imgCaption: caption,
+      caption,
+      titlePosition: caption ? 'caption-bottom' : 'inside',
+      projectIds: [],
+      buttons: [],
+      additionalInfo,
+      imageid: '',
+      attachmentsData: '',
+    }
+    switch (style) {
+      case 'quote':
+        add(
+          'quoteData',
+          JSON.stringify({
+            author: x.author,
+            sourceText: x.source || '',
+            sourceLink: x.url || '',
+            marks: x.marks,
+          }),
+        )
+        break
+      case 'video':
+      case 'podcast':
+        if (style === 'podcast') {
+          add('isOstbay', 'false')
+          add('ostbayTheme', 'white')
+          add('audioDownloadAllowedFor', JSON.stringify({ onlyRegisteredUsers: false }))
+          if (ids.length)
+            post.attachmentsData = ids.map((id, i) => ({
+              id,
+              name: names[i],
+              type: /\.mp3$/i.test(names[i]) ? 'audio/mpeg' : 'audio/wav',
+              size: b.sizes?.[i] || 'string',
+            }))
+        }
+        titleText = ''
+        text = x.url ? player(x.url, style) : ''
+        break
+      case 'projects':
+        post.projectIds = x.project_ids.slice()
+        break
+      case 'infographic':
+        add('infographicData', chartData(x, text))
+        text = titleText = ''
+        break
+      case 'products':
+      case 'card':
+        add('cardsInfo', JSON.stringify(x.card_ids.map((cardId) => ({ cardId, isPay: false }))))
+        if (style === 'products') post.cardIds = x.card_ids.slice()
+        break
+      case 'link':
+        post.linkText = x.url
+        break
+      case 'dual_greeting':
+        add('dual_greeting_linkText', text)
+        add('dual_greeting_description', caption)
+        add('dual_greeting_extracted', '1')
+        add('dual_greeting_imageType', x.layout)
+        if (ids.length) {
+          post.imageid = ids[0]
+          add('dual_greeting_imageFileId', ids[0])
+          add('dual_greeting_uploadedFileId', ids[0])
+        }
+        post.caption = post.imgCaption = ''
+        post.titlePosition = 'inside'
+        titleText = text = x.url
+        break
+      case 'questionnaire':
+        add('managerTestItemId', x.questionnaire_id)
+        break
+      case 'socials':
+        add('socialsTitle', text)
+        add(
+          'socialsLinks',
+          JSON.stringify(
+            x.links.map(({ network, url, text }, i) => ({
+              id: 'socials-' + (i + 1),
+              network,
+              url,
+              text: text || '',
+            })),
+          ),
+        )
+        text = titleText = ''
+        break
+      case 'image':
+        post.imageid = ids[0]
+        break
+    }
+    return { ...post, title: titleText, text }
+  }
+  function decode(row) {
+    const style = String(row.style || '')
+    const a = info(row),
+      details = {}
+    let text = String(row.text ?? ''),
+      caption = String(row.caption ?? '')
+    switch (style) {
+      case 'quote': {
+        const q = parseField(a.quoteData)
+        details.author = q.author
+        if (q.sourceText) details.source = q.sourceText
+        if (q.sourceLink) details.url = q.sourceLink
+        details.marks = q.marks || 'type3'
+        break
+      }
+      case 'video':
+      case 'podcast':
+        if (text) details.url = playerURL(text, style)
+        if (style === 'podcast')
+          must(
+            String(a.isOstbay) !== 'true' &&
+              (!a.podcastTimeCodes || !parseField(a.podcastTimeCodes)?.length) &&
+              (!a.audioDownloadAllowedFor || !parseField(a.audioDownloadAllowedFor)?.onlyRegisteredUsers),
+            problem,
+          )
+        text = ''
+        break
+      case 'projects':
+        details.project_ids = row.projectIds
+        break
+      case 'infographic': {
+        const c = parseField(a.infographicData)
+        details.chart_type = Object.keys(charts).find((k) => charts[k] === c.chartType)
+        must(
+          Array.isArray(c.columns) &&
+            c.columns.length <= 24 &&
+            Array.isArray(c.rows) &&
+            c.rows.length <= 1000 &&
+            c.columns.every((col) => fileId(col.id)) &&
+            new Set(c.columns.map((col) => col.id)).size === c.columns.length,
+          problem,
+        )
+        details.columns = c.columns.map((col) => col.title)
+        details.rows = c.rows.map((row) => c.columns.map(({ id }) => String(row.cells[id] ?? '')))
+        details.colors = c.chartSettings?.colorScheme || ['#1B3D9C', '#666666', '#909090']
+        details.legend = c.chartSettings?.legendPosition || 'bottom'
+        text = c.chartTitle || ''
+        break
+      }
+      case 'card':
+      case 'products': {
+        const cards = parseField(a.cardsInfo || '[]')
+        must(
+          Array.isArray(cards) &&
+            cards.every((c) => !c.isPay && (fileId(c.cardId) || Number.isSafeInteger(c.cardId))),
+          problem,
+        )
+        details.card_ids = cards.length ? cards.map((c) => String(c.cardId)) : row.cardIds?.map(String)
+        if (row.cardIds?.length)
+          must(JSON.stringify(details.card_ids) === JSON.stringify(row.cardIds.map(String)), problem)
+        break
+      }
+      case 'link':
+        details.url = row.linkText
+        break
+      case 'dual_greeting':
+        details.url = text
+        text = a.dual_greeting_linkText
+        caption = a.dual_greeting_description || ''
+        details.layout = a.dual_greeting_imageType || 'wide'
+        must(
+          row.attachments?.length ||
+            !(a.dual_greeting_imageFileId || a.dual_greeting_uploadedFileId || a.dual_greeting_imageUrl),
+          problem,
+        )
+        break
+      case 'questionnaire':
+        details.questionnaire_id = String(a.managerTestItemId ?? '')
+        break
+      case 'socials':
+        text = a.socialsTitle || ''
+        details.links = parseField(a.socialsLinks).map(({ network, url, text }) => ({
+          network,
+          url,
+          ...(text ? { text } : {}),
+        }))
+        break
+    }
+    validateExtras(style, details)
+    must(typeof text === 'string' && typeof caption === 'string', problem)
+    const addresses = [text, details.url, ...(details.links || []).map((l) => l.url)]
+    must(
+      !addresses.some(
+        (s) =>
+          s &&
+          /[?&](?:access_token|token|key|auth|signature|x-amz-signature|x-goog-signature|longreadSign|authorization)=/i.test(
+            s,
+          ),
+      ),
+      problem,
+    )
+    return { text, caption, ...(Object.keys(details).length ? { details } : {}) }
+  }
+
+  // Bind a model file and poster independently. A public rendition is never
+  // guessed from an ID. Some versions expose a preview URL without a file ID.
+  function sources(row) {
+    const items = []
+    for (const a of row.attachments || []) {
+      const meta = info(a)
+      const model =
+        row.style === 'model' &&
+        (meta.source === 'models3d' ||
+          /\.(?:fbx|glb)$/i.test(meta.fileName || a.text || '') ||
+          a.text?.includes('/model3dpackages/'))
+      const refs = Array.isArray(a.files)
+        ? a.files.flatMap((f) => (typeof f === 'string' ? [f] : Object.values(f || {})))
+        : []
+      if (model) refs.unshift(meta.downloadURL, a.text)
+      if (row.style === 'podcast') refs.unshift(a.file?.url, a.url, a.src)
+      const key =
+        (model && (meta.fileId || meta.packageFileId)) ||
+        a.file?.fileId ||
+        a.fileContainerId ||
+        a.postAttachmentId
+      items.push({ key: fileId(key) ? key : null, refs })
+      if (model && (meta.previewUrl || fileId(meta.previewFileId))) {
+        const name = fileId(meta.previewFileId) ? meta.previewFileId : 'preview-' + row.postId
+        items.push({ key: name, refs: [meta.previewUrl] })
       }
     }
-    for (const [role] of signatures) must(found.has(role), changed(role))
-    must(new Set(found.values()).size === signatures.length, changed('LAYOUT'))
-    function published(role, select) {
-      try { return select(load(found.get(role))) }
-      catch { throw new Stop(changed(role+'-EXPORT')) }
+    return items
+  }
+  const allowedTypes = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    gif: 'image/gif',
+    wav: 'audio/wav',
+    mp3: 'audio/mpeg',
+    glb: 'model/gltf-binary',
+    fbx: 'model/fbx',
+  }
+  const extOf = (name) => String(name).split('.').at(-1).toLowerCase()
+  function validFile(name, mime) {
+    return (
+      typeof name === 'string' &&
+      name.length <= 175 &&
+      !/^[.]|[\\\/:*?"<>|\x00-\x1f]/.test(name) &&
+      Object.hasOwn(allowedTypes, extOf(name)) &&
+      allowedTypes[extOf(name)] === mime
+    )
+  }
+  function expectedType(ref) {
+    if (
+      typeof ref !== 'string' ||
+      !/^https:\/\/files\.mediiia\.ru\/[^\s?#\\]+\.(?:png|gif|jpe?g|mp3|wav|glb|fbx)$/i.test(ref)
+    )
+      return null
+    return allowedTypes[extOf(ref)]
+  }
+  const badDownload = 'Не удалось получить файл с площадки.'
+  async function downloaded(item) {
+    const src = item?.refs?.find(expectedType)
+    const type = expectedType(src)
+    must(type, badDownload)
+    const cap = (type.startsWith('image/') ? 16 : 128) * 1024 * 1024
+    const res = await deadline(
+      fetch(src, {
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        redirect: 'error',
+        signal: AbortSignal.timeout(90000),
+      }),
+      91000,
+    )
+    must(res.ok && Number(res.headers.get('content-length') || 0) <= cap, badDownload)
+    const received = res.headers.get('content-type')?.split(';')[0]?.toLowerCase()
+    must(
+      received === type ||
+        (!type.startsWith('image/') &&
+          (received === 'application/octet-stream' ||
+            (type === 'audio/wav' && ['audio/x-wav', 'audio/wave'].includes(received)) ||
+            (type === 'audio/mpeg' && received === 'audio/mp3'))),
+      badDownload,
+    )
+    const reader = res.body.getReader()
+    const buffers = []
+    let total = 0
+    try {
+      while (true) {
+        const part = await reader.read()
+        if (part.done) break
+        total += part.value.byteLength
+        must(total <= cap, badDownload)
+        buffers.push(part.value)
+      }
+    } finally {
+      await reader.cancel().catch(() => {})
     }
-    const {API,Endpoints,ProjectAPI} = published('API', m => m || {})
-    must(typeof API?.request === 'function' && typeof ProjectAPI?.Get === 'function',changed('API-EXPORT'))
-    must(Endpoints?.longread==='https://api.mediiia.ru/longreads'
-      && Endpoints.geograffee==='https://api.mediiia.ru/geograffee'
-      && Endpoints.uploader==='https://uploader.mediiia.ru',changed('ENDPOINTS'))
-    const native = !reading && published('BLOCKS', m => m.A())
-    must(reading || typeof native?.addLongReadPost === 'function' && native.addLongReadPost.length===3 &&
-      typeof native.addManyLongReadPost === 'function' && native.addManyLongReadPost.length===19,changed('BLOCKS-SIGNATURE'))
-    const BRGUploader = !reading && published('UPLOADER', m => m.BRGUploader)
-    must(reading || typeof BRGUploader?.create === 'function',changed('UPLOADER-EXPORT'))
-    async function read(responsePromise) {
-      const res = await responsePromise
-      must(res.ok, 'Редактор отклонил чтение. HTTP ' + res.status + '. Проверьте вход в аккаунт.')
-      return res.json()
+    const bytes = new Uint8Array(total)
+    let pos = 0
+    for (const part of buffers) {
+      bytes.set(part, pos)
+      pos += part.length
     }
-    function draft(p) {
-      must(p?.projectId===id && /^[a-f0-9]{32}$/i.test(p.longreadId) && p.status === 0, 'Откройте неопубликованный черновик.')
-      must(!p.isBook && !p.isPaidContent && !p.isProtected && !p.isBilingual &&
-        ['container','fluid'].includes(p.projectType || p.longread?.viewType || 'container') &&
-        !(p.teams||[]).some(t=>t?.moderationType===3) &&
-        !(p.contexts||[]).some(c=>/lmsproject|lmshseproject/i.test(c)),
-        'Для импорта нужен обычный одноязычный лонгрид без ограничений доступа, вне LMS.')
-      must(!p.coAuthorIds?.length, 'Добавьте соавторов после импорта, чтобы избежать одновременных правок.')
+    return { bytes, mime: type }
+  }
+  function selected(row) {
+    const attachments = sources(row).map((a) => a.key)
+    const base = {
+      remoteId: row.postId,
+      style: String(row.style || ''),
+      anchor: String(row.anchorText || ''),
+      color: String(row.color || ''),
+      attachments,
     }
-    const project = await deadline(read(ProjectAPI.Get({idProject:id})),20000)
-    if (reading) {
-      must(project?.projectId === id && /^[a-f0-9]{32}$/i.test(project.longreadId) &&
-        (article ? [1,10].includes(project.status) : [0,1,10].includes(project.status)) &&
-        !project.isPaidContent && !project.isProtected && !project.isBilingual &&
-        !project.isBook, 'Не удалось прочитать обычный одноязычный проект.')
-    } else draft(project)
-    const lgid=project.longreadId
-    const title=String(project.title?.find(x=>x.lang?.toLowerCase()==='ru')?.name || '').slice(0,150)
-    async function getRows() {
-      const req=API.request().endpoint(Endpoints.longread).url('api/post/GetMany')
-        .addQuery('idUser','2').addQuery('idLongread',lgid)
-      // The site's own read signature, if supplied, stays in this tab.
-      if (project.longreadSign) req.headers({Sign:project.longreadSign})
-      const rows=await deadline(read(req.get().send()),20000)
-      must(Array.isArray(rows) && rows.every((r,i)=>r.longreadId===lgid && r.postId && r.position===i),conflict)
-      return rows
+    try {
+      const fields = decode(row)
+      must(
+        [base.style, fields.text, fields.caption, base.anchor, base.color].every((s) => s.length <= 10000),
+        problem,
+      )
+      must(!row.buttons?.length && !(row.style === 'model' && !attachments.length), problem)
+      if (row.style === 'podcast' && attachments.length) must(!fields.details?.url, problem)
+      return { ...base, ...fields }
+    } catch {
+      return { ...base, unsupported: true, caption: '', text: '' }
     }
-    async function fingerprint(rows) {
-      // Ignore asynchronously generated image renditions. Keep attachment identity and order.
-      const fields=rows.map(r=>[r.postId,r.position,r.style,r.text,r.caption,r.anchorText,r.color,
-        r.attachments?.map(a=>[a.postAttachmentId,a.fileContainerId,a.description])])
-      const data=JSON.stringify([id,lgid,project.authorId,project.creatorId,project.projectType,project.status,title,fields])
-      const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data))
-      return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
+  }
+
+  // The simulator uses this serializer to exercise replacement of a post.
+  // Browser calls always supply the job only and cannot enable this branch.
+  if (job === null && realm === null) return { encode, decode }
+  return submit()
+  async function submit() {
+    const { location, document, localStorage } = realm
+    const reading = job.op === 'snapshot' || job.op === 'media'
+    const article = reading && job.article === true
+    const id = job.project
+    function guard() {
+      must(
+        location.origin === 'https://hsedesign.ru' &&
+          /^[a-f0-9]{32}$/i.test(id) &&
+          (article
+            ? /^\/project\/(?:[^/]+-)?([0-9a-f]{32})\/?$/i.exec(location.pathname)?.[1] === id
+            : location.pathname.replace(/\/$/, '') === '/edit/' + id),
+        'Вкладка открыла другую страницу. Вернитесь к черновику и нажмите значок Pereplet.',
+      )
+      if (!article)
+        must(
+          document.querySelector('#root .project-edit-longread'),
+          'Откройте редактируемый лонгрид и дождитесь его загрузки.',
+        )
     }
-    const rows=await getRows()
-    const stamp=await fingerprint(rows)
-    if (reading) {
+    try {
       guard()
-      const safeID = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(value)
-      const identity = a => a?.fileContainerId || a?.file?.fileId || a?.postAttachmentId
-      if (job.op === 'media') {
-        must(job.stamp === stamp && safeID(job.fileId), conflict)
-        const item = rows.flatMap(r=>r.attachments||[]).find(a=>identity(a)===job.fileId)
-        const reason = 'Не удалось получить копию изображения с площадки.'
-        must(Array.isArray(item?.files),reason)
-        // Accept only an actual, unsigned HTTPS rendition returned by GetMany.
-        // Never reconstruct a file URL or forward an editor credential.
-        const urls = item.files.flatMap(f=>typeof f==='string'?[f]:Object.values(f||{}))
-          .filter(v=>typeof v==='string' && /^https:\/\/files\.mediiia\.ru\/[^\s?#]+\.(?:png|gif|jpe?g)$/i.test(v))
-        must(urls.length,reason)
-        const res = await deadline(fetch(urls[0],{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',
-          signal:AbortSignal.timeout(25000)}),26000)
-        must(res.ok && Number(res.headers.get('content-length')||0)<=16777216,reason)
-        const mime = res.headers.get('content-type')?.split(';')[0]
-        must(['image/png','image/jpeg','image/gif'].includes(mime), reason)
-        const reader=res.body.getReader()
-        let binary=''
-        try {
-          while(true){
-            const part=await reader.read()
-            if(part.done)break
-            must(binary.length+part.value.byteLength<=16777216,reason)
-            for(let i=0;i<part.value.length;i+=16384)binary+=String.fromCharCode(...part.value.subarray(i,i+16384))
-          }
-        }finally{await reader.cancel().catch(()=>{})}
-        return {ok:true,base64:btoa(binary),mime}
-      }
-      let writable = false
-      if(!article && project.status===0) {
-        try { draft(project); writable=!!localStorage.getItem('userId') } catch { /* read-only */ }
-      }
-      must(rows.length<=1000 && new Set(rows.map(r=>r.postId)).size===rows.length,conflict)
-      const blocks=rows.map(r=>{
-        must(safeID(r.postId),conflict)
-        const values=[r.style,r.text,r.caption,r.anchorText,r.color].map(v=>String(v??''))
-        must(values.every(s=>s.length<=10000),conflict)
-        const [style,text,caption,anchor,color]=values
-        const attachments=(r.attachments||[]).map(a=>safeID(identity(a))?identity(a):null)
-        return {remoteId:r.postId,style,text,caption,anchor,color,attachments}
-      })
-      return {ok:true,stamp,title,count:rows.length,writable,status:project.status,blocks}
-    }
-    if(job.op==='inspect') {
-      must(rows.length===0,'В лонгриде уже есть блоки ('+rows.length+'). Импорт возможен только в пустой черновик.')
-      return {ok:true,stamp,title,count:0}
-    }
-    must(job.stamp===stamp && job.count===rows.length,conflict)
-    if(job.op==='verify') return {ok:true,count:rows.length,stamp}
-    guard()
-    const fileId = v => typeof v==='string' && /^[A-Za-z0-9_-]{1,160}$/.test(v)
-    if(job.op==='upload') {
-      const {mime,name,base64}=job.file
-      must(['image/jpeg','image/png','image/gif'].includes(mime) && base64.length <= 22369624, 'Проверьте размер и формат изображения.')
-      const bin=atob(base64)
-      const bytes=new Uint8Array(bin.length)
-      for(let i=0;i<bytes.length;i++) bytes[i]=bin.charCodeAt(i)
-      const file=new File([bytes],name,{type:mime})
-      let uploader
-      const host=document.createElement('div')
-      try {
-        const uploaded=await deadline(new Promise((resolve,reject)=>{
-          uploader=BRGUploader.create(()=>host,resolve)
-          uploader.uppy.on('upload-error',()=>reject(new Stop('Сервер отклонил файл.')))
-          uploader.uppy.on('error',()=>reject(new Stop('Не удалось загрузить файл.')))
-          uploader.upload(file)
-        }),120000)
-        must(fileId(uploaded),'Загрузчик не вернул идентификатор файла.')
-        return {ok:true,fileId:uploaded}
-      } finally { uploader?.uppy?.close?.() }
-    }
-    const {style,text,anchor,caption,color,ids,format='plain'}=job.block
-    const html=format==='html' && style==='normal'
-    let titleText=text
-    if(html){
-      const stack=[]
-      must(typeof text==='string' && text.length<=2400, 'Проверьте длину HTML.')
-      titleText=''
-      for(const [i,t] of text.split(/(<\/?(?:h3|b|strong|em|i)>|<br>|<\/(?:a|span)>|<span style=" *(?:font-weight *: *[1-9]00|background(?:-color)? *: *#[a-fA-F0-9]{6}) *;? *">|<a href="https:\/\/[^\s\x00-\x1f\x7f<>"'\\]+?"(?: target="_blank" rel="(?:noopener noreferrer|noreferrer noopener)")?>)/g).entries()){
-        if(!(i%2)){
-          must(!/[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]|&(?:#|[A-Za-z][A-Za-z0-9]*;)/.test(t),'Недопустимый HTML.')
-          titleText+=t
-        }else if(t==='<br>')titleText+='\n'
-        else if(t.startsWith('</')){
-          const last=stack.pop()
-          must(last && last.tag===t.slice(2,-1) && titleText.slice(last.start).trim(),'Проверьте парные теги HTML.')
-          if(t==='</h3>')titleText+='\n'
-        }else{
-          const tag=t.slice(1,-1).split(' ')[0]
-          if(tag==='a'){
-            const href=t.split('"')[1]
-            let url
-            try {url=new URL(href)} catch {throw new Stop('Проверьте ссылку HTTPS.')}
-            must(/^https:\/\/[^/?#@\s]+(?:[/?#]|$)/u.test(href) && url.protocol==='https:' &&
-              url.hostname && !url.username && !url.password &&
-              !/&(?:#|[A-Za-z][A-Za-z0-9]*;)/u.test(href),'Проверьте ссылку HTTPS.')
-          }
-          must((tag!=='h3'||!stack.length)&&!stack.some(a=>a.tag===tag),'Неверная вложенность тегов.')
-          stack.push({tag,start:titleText.length})
+      must(reading || ['inspect', 'upload', 'append', 'verify'].includes(job.op), 'Такой операции нет.')
+      // Use the site's loaded modules. Check stable code markers before calling
+      // them. No persistent hook, patched fetch, eval, or arbitrary request method.
+      let load
+      const chunks = realm.webpackChunkburgundy_geography_desktop
+      must(Array.isArray(chunks), changed('RUNTIME'))
+      const request = [
+        ['hse-draft-' + crypto.randomUUID()],
+        {},
+        (r) => {
+          load = r
+        },
+      ]
+      chunks.push(request)
+      if (chunks.at(-1) === request) chunks.pop()
+      must(typeof load === 'function' && load.m, changed('RUNTIME'))
+      // Rspack renumbers factories when the site is rebuilt. Match the three
+      // roles in one pass, without executing candidates or guessing on ties.
+      const signatures = [
+        ['API', ['.ProjectAPI=', '.Endpoints=', '/api/project/Get', '/longreads', '/geograffee']],
+        ['BLOCKS', ['api/post/AddMany', 'api/post/GetMany', 'addLongReadPost', 'addManyLongReadPost']],
+        ['UPLOADER', ['.BRGUploader=', '/upload/', 'uploadURL']],
+      ]
+      if (reading) signatures.length = 1
+      const found = new Map()
+      for (const [key, factory] of Object.entries(load.m)) {
+        if (typeof factory !== 'function') continue
+        const source = Function.prototype.toString.call(factory)
+        for (const [role, markers] of signatures) {
+          if (!markers.every((marker) => source.includes(marker))) continue
+          must(!found.has(role), changed(role + '-AMBIGUOUS'))
+          found.set(role, key)
         }
       }
-      must(!stack.length && titleText.trim(),'Пустой или незавершённый HTML.')
-      titleText=titleText.trim()
-    }
-    must(['normal','colored','image','slider','two_pictures'].includes(style) &&
-      (format==='plain'||html) && ids.every(fileId) && [titleText,anchor,caption].every(s=>typeof s==='string'&&!/[<>]/.test(s)) &&
-      caption.length<=200 && anchor.length<=60 && text.length <= (style==='colored'?800:2400) &&
-      (style==='colored'?/^#[0-9a-f]{6}$/i.test(color):color==='white'), 'Недопустимый формат блока.')
-    const multi=style==='slider'||style==='two_pictures'
-    must(multi ? ids.length>=2 && ids.length<=(style==='slider'?15:2) :
-      style==='image'?ids.length===1:!ids.length && text.length>0, 'Проверьте число вложений.')
-    const position=rows.length
-    const titlePosition=caption?'caption-bottom':'inside'
-    // Same non-secret author field as the site's own form, never sent to the extension.
-    const userId=localStorage.getItem('userId')
-    must(userId, 'Войдите в HSE Design.')
-    const attachments=ids.map(id=>({id,text:'',caption:''}))
-    const extra=[{name:'projectId',value:id}]
-    guard()
-    await deadline(new Promise((resolve,reject)=>{
-      const fail=()=>reject(new Stop('Редактор не подтвердил добавление блока.'))
-      const done=result=>{
-        if (result?.error || result?.errors || Number(result?.status)>=400) fail()
-        else resolve()
+      for (const [role] of signatures) must(found.has(role), changed(role))
+      must(new Set(found.values()).size === signatures.length, changed('LAYOUT'))
+      function published(role, select) {
+        try {
+          return select(load(found.get(role)))
+        } catch {
+          throw new Stop(changed(role + '-EXPORT'))
+        }
       }
-      if(multi) {
-        native.addManyLongReadPost(attachments,userId,lgid,false,'','','white',position,
-          undefined,undefined,style,caption,titlePosition,anchor,false,done,fail,false,extra)
-      } else {
-        native.addLongReadPost({
-          id:userId,lgid,style,num:position,title:titleText,text,color,isFL:false,
-          imgCaption:caption,caption,titlePosition,anchorText:anchor,projectIds:[],buttons:[],
-          imageid:ids[0]||'',attachmentsData:'',additionalInfo:extra,useRating:false,ratings:{}
-        },done,fail)
+      const { API, Endpoints, ProjectAPI } = published('API', (m) => m || {})
+      must(typeof API?.request === 'function' && typeof ProjectAPI?.Get === 'function', changed('API-EXPORT'))
+      must(
+        Endpoints?.longread === 'https://api.mediiia.ru/longreads' &&
+          Endpoints.geograffee === 'https://api.mediiia.ru/geograffee' &&
+          Endpoints.uploader === 'https://uploader.mediiia.ru',
+        changed('ENDPOINTS'),
+      )
+      const native = !reading && published('BLOCKS', (m) => m.A())
+      must(
+        reading ||
+          (typeof native?.addLongReadPost === 'function' &&
+            native.addLongReadPost.length === 3 &&
+            typeof native.addManyLongReadPost === 'function' &&
+            native.addManyLongReadPost.length === 19),
+        changed('BLOCKS-SIGNATURE'),
+      )
+      const BRGUploader = !reading && published('UPLOADER', (m) => m.BRGUploader)
+      must(reading || typeof BRGUploader?.create === 'function', changed('UPLOADER-EXPORT'))
+      async function read(responsePromise) {
+        const res = await responsePromise
+        must(res.ok, 'Редактор отклонил чтение. HTTP ' + res.status + '. Проверьте вход в аккаунт.')
+        return res.json()
       }
-    }),45000)
-    const clean = s=>String(s??'').normalize('NFC').replace(/\s+/gu,' ').trim()
-    const markup = s=>html?clean(String(s??'').replace(/<br\s*\/?>/gi,'<br>').replace(/<(\/?)strong>/gi,'<$1b>').replace(/<(\/?)i>/gi,'<$1em>').replace(/&nbsp;/gi,' ')):clean(s)
-    for (const wait of [0,650,1600,3200,5000]) {
-      if(wait) await delay(wait)
+      function draft(p) {
+        must(
+          p?.projectId === id && /^[a-f0-9]{32}$/i.test(p.longreadId) && p.status === 0,
+          'Откройте неопубликованный черновик.',
+        )
+        must(
+          !p.isBook &&
+            !p.isPaidContent &&
+            !p.isProtected &&
+            !p.isBilingual &&
+            ['container', 'fluid'].includes(p.projectType || p.longread?.viewType || 'container') &&
+            !(p.teams || []).some((t) => t?.moderationType === 3) &&
+            !(p.contexts || []).some((c) => /lmsproject|lmshseproject/i.test(c)),
+          'Для импорта нужен обычный одноязычный лонгрид без ограничений доступа, вне LMS.',
+        )
+        must(!p.coAuthorIds?.length, 'Добавьте соавторов после импорта, чтобы избежать одновременных правок.')
+      }
+      const project = await deadline(read(ProjectAPI.Get({ idProject: id })), 20000)
+      if (reading) {
+        must(
+          project?.projectId === id &&
+            /^[a-f0-9]{32}$/i.test(project.longreadId) &&
+            (article ? [1, 10].includes(project.status) : [0, 1, 10].includes(project.status)) &&
+            !project.isPaidContent &&
+            !project.isProtected &&
+            !project.isBilingual &&
+            !project.isBook,
+          'Не удалось прочитать обычный одноязычный проект.',
+        )
+      } else draft(project)
+      const lgid = project.longreadId
+      const title = String(project.title?.find((x) => x.lang?.toLowerCase() === 'ru')?.name || '').slice(
+        0,
+        150,
+      )
+      async function getRows() {
+        const req = API.request()
+          .endpoint(Endpoints.longread)
+          .url('api/post/GetMany')
+          .addQuery('idUser', '2')
+          .addQuery('idLongread', lgid)
+        // The site's own read signature, if supplied, stays in this tab.
+        if (project.longreadSign) req.headers({ Sign: project.longreadSign })
+        const rows = await deadline(read(req.get().send()), 20000)
+        must(
+          Array.isArray(rows) && rows.every((r, i) => r.longreadId === lgid && r.postId && r.position === i),
+          conflict,
+        )
+        return rows
+      }
+      async function fingerprint(rows) {
+        // Ignore asynchronously generated image renditions. Keep attachment identity and order.
+        const fields = rows.map((r) => [
+          r.postId,
+          r.position,
+          r.style,
+          r.text,
+          r.caption,
+          r.anchorText,
+          r.color,
+          r.linkText,
+          r.projectIds,
+          r.cardIds,
+          r.additionalInfo,
+          r.buttons,
+          r.attachments?.map((a) => [
+            a.postAttachmentId,
+            a.fileContainerId,
+            a.file?.fileId,
+            a.description,
+            a.additionalInfo,
+          ]),
+        ])
+        const data = JSON.stringify([
+          id,
+          lgid,
+          project.authorId,
+          project.creatorId,
+          project.projectType,
+          project.status,
+          title,
+          fields,
+        ])
+        const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data))
+        return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('')
+      }
+      const rows = await getRows()
+      const stamp = await fingerprint(rows)
+      if (reading) {
+        guard()
+        if (job.op === 'media') {
+          must(job.stamp === stamp && fileId(job.fileId), conflict)
+          const item = rows.flatMap(sources).find((a) => a.key === job.fileId)
+          const { bytes, mime } = await downloaded(item)
+          let binary = ''
+          for (let i = 0; i < bytes.length; i += 16384)
+            binary += String.fromCharCode(...bytes.subarray(i, i + 16384))
+          return { ok: true, base64: btoa(binary), mime }
+        }
+        let writable = false
+        if (!article && project.status === 0) {
+          try {
+            draft(project)
+            writable = !!localStorage.getItem('userId')
+          } catch {
+            /* read-only */
+          }
+        }
+        must(rows.length <= 1000 && new Set(rows.map((r) => r.postId)).size === rows.length, conflict)
+        const blocks = rows.map((r) => {
+          must(
+            fileId(r.postId) && [r.anchorText, r.color, r.style].every((v) => String(v || '').length <= 1000),
+            conflict,
+          )
+          return selected(r)
+        })
+        const modelEndpoint = /^https:\/\/api\.mediiia\.ru\/?$/.test(Endpoints.gateway || '')
+        return {
+          ok: true,
+          stamp,
+          title,
+          count: rows.length,
+          writable,
+          status: project.status,
+          blocks,
+          modelEndpoint,
+        }
+      }
+      if (job.op === 'inspect') {
+        must(
+          rows.length === 0,
+          'В лонгриде уже есть блоки (' + rows.length + '). Импорт возможен только в пустой черновик.',
+        )
+        return { ok: true, stamp, title, count: 0 }
+      }
+      must(job.stamp === stamp && job.count === rows.length, conflict)
+      if (job.op === 'verify') return { ok: true, count: rows.length, stamp }
       guard()
-      const next=await getRows()
-      must(next.length>=position && next.length<=position+1 && await fingerprint(next.slice(0,position))===stamp,conflict)
-      if(next.length===position) continue
-      const saved=next[position]
-      must(saved.style===style && (style!=='colored'||saved.color?.toLowerCase()===color.toLowerCase()),conflict)
-      if ((saved.attachments?.length||0)!==ids.length) continue
-      must(ids.every((file,i)=>{
-        const attachment=saved.attachments[i]
-        return attachment?.fileContainerId === file || attachment?.file?.fileId===file
-      }), 'Не удалось сверить порядок вложений. Проверьте черновик.')
-      must(markup(saved.text)===markup(text) && clean(saved.caption)===clean(caption) &&
-        clean(saved.anchorText)===clean(anchor),'Содержимое блока отличается от плана. Проверьте текст, подпись и пункт меню.')
-      return {ok:true,count:next.length,stamp:await fingerprint(next)}
+      if (job.op === 'upload') {
+        const { mime, name, base64 } = job.file
+        const cap = (mime?.startsWith('image/') ? 16 : 128) * 1024 * 1024
+        must(
+          validFile(name, mime) && typeof base64 === 'string' && base64.length <= 4 * Math.ceil(cap / 3),
+          'Проверьте размер и формат файла.',
+        )
+        const bin = atob(base64)
+        must(bin.length > 0 && bin.length <= cap, problem)
+        const bytes = new Uint8Array(bin.length)
+        for (let i = 0; i < bytes.length; i++) bytes[i] = bin.charCodeAt(i)
+        const file = new File([bytes], name, { type: mime })
+        let uploader
+        const host = document.createElement('div')
+        try {
+          const uploaded = await deadline(
+            new Promise((resolve, reject) => {
+              uploader = BRGUploader.create(() => host, resolve)
+              uploader.uppy.on('upload-error', () => reject(new Stop('Сервер отклонил файл.')))
+              uploader.uppy.on('error', () => reject(new Stop('Не удалось загрузить файл.')))
+              uploader.upload(file)
+            }),
+            120000,
+          )
+          must(fileId(uploaded), 'Загрузчик не вернул идентификатор файла.')
+          return { ok: true, fileId: uploaded }
+        } finally {
+          uploader?.uppy?.close?.()
+        }
+      }
+      const { style, text, anchor, caption, color, ids, format = 'plain' } = job.block
+      const html = format === 'html' && style === 'normal'
+      let titleText = text
+      if (html) {
+        const stack = []
+        must(typeof text === 'string' && text.length <= 2400, 'Проверьте длину HTML.')
+        titleText = ''
+        for (const [i, t] of text
+          .split(
+            /(<\/?(?:h3|b|strong|em|i)>|<br>|<\/(?:a|span)>|<span style=" *(?:font-weight *: *[1-9]00|background(?:-color)? *: *#[a-fA-F0-9]{6}) *;? *">|<a href="https:\/\/[^\s\x00-\x1f\x7f<>"'\\]+?"(?: target="_blank" rel="(?:noopener noreferrer|noreferrer noopener)")?>)/g,
+          )
+          .entries()) {
+          if (!(i % 2)) {
+            must(
+              !/[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]|&(?:#|[A-Za-z][A-Za-z0-9]*;)/.test(t),
+              'Недопустимый HTML.',
+            )
+            titleText += t
+          } else if (t === '<br>') titleText += '\n'
+          else if (t.startsWith('</')) {
+            const last = stack.pop()
+            must(
+              last && last.tag === t.slice(2, -1) && titleText.slice(last.start).trim(),
+              'Проверьте парные теги HTML.',
+            )
+            if (t === '</h3>') titleText += '\n'
+          } else {
+            const tag = t.slice(1, -1).split(' ')[0]
+            if (tag === 'a') {
+              const href = t.split('"')[1]
+              let url
+              try {
+                url = new URL(href)
+              } catch {
+                throw new Stop('Проверьте ссылку HTTPS.')
+              }
+              must(
+                /^https:\/\/[^/?#@\s]+(?:[/?#]|$)/u.test(href) &&
+                  url.protocol === 'https:' &&
+                  url.hostname &&
+                  !url.username &&
+                  !url.password &&
+                  !/&(?:#|[A-Za-z][A-Za-z0-9]*;)/u.test(href),
+                'Проверьте ссылку HTTPS.',
+              )
+            }
+            must(
+              (tag !== 'h3' || !stack.length) && !stack.some((a) => a.tag === tag),
+              'Неверная вложенность тегов.',
+            )
+            stack.push({ tag, start: titleText.length })
+          }
+        }
+        must(!stack.length && titleText.trim(), 'Пустой или незавершённый HTML.')
+        titleText = titleText.trim()
+      }
+      const x = job.block.details || {},
+        names = job.block.names || [],
+        sizes = job.block.sizes || []
+      const styles = [
+        'normal',
+        'medium',
+        'colored',
+        'quote',
+        'image',
+        'slider',
+        'two_pictures',
+        'podcast',
+        'video',
+        'projects',
+        'infographic',
+        'card',
+        'products',
+        'link',
+        'dual_greeting',
+        'questionnaire',
+        'socials',
+        'model',
+      ]
+      const multi = style === 'slider' || style === 'two_pictures'
+      const textBlock = ['normal', 'medium', 'colored', 'quote', 'link', 'dual_greeting'].includes(style)
+      must(
+        styles.includes(style) &&
+          (format === 'plain' || html) &&
+          Array.isArray(ids) &&
+          ids.every(fileId) &&
+          plain(anchor, 60, true) &&
+          plain(caption, 200, true) &&
+          plain(titleText, style === 'normal' ? 2400 : 800, true) &&
+          (colorStyles.includes(style)
+            ? /^#[0-9a-f]{6}$/i.test(color)
+            : style === 'dual_greeting'
+              ? color === 'black'
+              : color === 'white'),
+        'Недопустимый формат блока.',
+      )
+      must(
+        textBlock
+          ? titleText.trim()
+          : ['socials', 'infographic'].includes(style)
+            ? text.length <= 200
+            : !text,
+        problem,
+      )
+      must(style !== 'quote' || text.length >= 10, problem)
+      must(
+        !caption || ['image', 'slider', 'two_pictures', 'projects', 'dual_greeting'].includes(style),
+        problem,
+      )
+      must(style !== 'dual_greeting' || text.length <= 240, problem)
+      must(
+        multi
+          ? ids.length >= 2 && ids.length <= (style === 'slider' ? 15 : 2)
+          : style === 'image'
+            ? ids.length === 1
+            : style === 'dual_greeting'
+              ? ids.length <= 1
+              : style === 'podcast'
+                ? x.url
+                  ? !ids.length
+                  : ids.length >= 1 && ids.length <= 30
+                : style === 'model'
+                  ? ids.length === 1 || ids.length === 2
+                  : !ids.length,
+        'Проверьте число вложений.',
+      )
+      if (style === 'socials' || style === 'model')
+        must(!rows.some((r) => r.style === style), 'В проекте уже есть такой блок.')
+      if (style === 'model' || style === 'podcast') {
+        must(
+          Array.isArray(names) &&
+            names.length === ids.length &&
+            names.every((name) => validFile(name, allowedTypes[extOf(name)])) &&
+            Array.isArray(sizes) &&
+            (!sizes.length ||
+              (sizes.length === ids.length &&
+                sizes.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 134217728))),
+          problem,
+        )
+        if (style === 'podcast')
+          must(
+            names.every((s) => /\.(mp3|wav)$/i.test(s)),
+            problem,
+          )
+        else {
+          must(/^https:\/\/api\.mediiia\.ru\/?$/.test(Endpoints.gateway || ''), changed('MODEL-ENDPOINT'))
+          must(
+            /\.(glb|fbx)$/i.test(names[0]) &&
+              (!names[1] || (/\.(png|jpe?g)$/i.test(names[1]) && (!sizes[1] || sizes[1] <= 10485760))),
+            problem,
+          )
+        }
+      }
+      const position = rows.length
+      const post = encode(job.block, id, titleText)
+      const userId = localStorage.getItem('userId')
+      must(userId, 'Войдите в HSE Design.')
+      const attachments = ids.map((id) => ({ id, text: '', caption: '' }))
+      guard()
+      const result = await deadline(
+        new Promise((resolve, reject) => {
+          const fail = () => reject(new Stop('Редактор не подтвердил добавление блока.'))
+          const done = (result) => {
+            if (result?.error || result?.errors || Number(result?.status) >= 400) fail()
+            else resolve(result)
+          }
+          if (multi) {
+            native.addManyLongReadPost(
+              attachments,
+              userId,
+              lgid,
+              false,
+              '',
+              '',
+              'white',
+              position,
+              undefined,
+              undefined,
+              style,
+              caption,
+              post.titlePosition,
+              anchor,
+              false,
+              done,
+              fail,
+              false,
+              post.additionalInfo,
+            )
+          } else {
+            native.addLongReadPost(
+              {
+                id: userId,
+                lgid,
+                num: position,
+                isFL: false,
+                useRating: false,
+                ratings: {},
+                ...post,
+              },
+              done,
+              fail,
+            )
+          }
+        }),
+        45000,
+      )
+      const clean = (s) =>
+        String(s ?? '')
+          .normalize('NFC')
+          .replace(/\s+/gu, ' ')
+          .trim()
+      const markup = (s) =>
+        html
+          ? clean(
+              String(s ?? '')
+                .replace(/<br\s*\/?>/gi, '<br>')
+                .replace(/<(\/?)strong>/gi, '<$1b>')
+                .replace(/<(\/?)i>/gi, '<$1em>')
+                .replace(/&nbsp;/gi, ' '),
+            )
+          : clean(s)
+      const stable = (s) =>
+        Array.isArray(s)
+          ? s.map(stable)
+          : s && typeof s === 'object'
+            ? Object.fromEntries(
+                Object.keys(s)
+                  .sort()
+                  .map((k) => [k, stable(s[k])]),
+              )
+            : s
+      const confirmedId =
+        result?.postId ||
+        result?.data?.postId ||
+        result?.data?.data?.postId ||
+        result?.id ||
+        result?.data?.id ||
+        (typeof result === 'string' ? result : '')
+      const mismatch =
+        'Содержимое блока отличается от плана. Проверьте текст, вложения и настройки в черновике.'
+      const orderError = 'Не удалось сверить порядок вложений. Проверьте черновик.'
+      async function verifyPost(count) {
+        for (const wait of [0, 650, 1600, 3200, 5000]) {
+          if (wait) await delay(wait)
+          guard()
+          const next = await getRows()
+          must(
+            next.length >= position &&
+              next.length <= position + 1 &&
+              (await fingerprint(next.slice(0, position))) === stamp,
+            conflict,
+          )
+          if (next.length === position) continue
+          const saved = next[position]
+          must(
+            saved.style === style &&
+              (!colorStyles.includes(style) || saved.color?.toLowerCase() === color.toLowerCase()),
+            conflict,
+          )
+          if (style === 'model') must(fileId(confirmedId) && saved.postId === confirmedId, conflict)
+          const found = sources(saved)
+          if (found.length !== count) continue
+          for (let i = 0; i < count; i++) {
+            const a = saved.attachments?.[i]
+            if (found[i].key === ids[i] || a?.fileContainerId === ids[i] || a?.file?.fileId === ids[i])
+              continue
+            // The model service may expose package and preview URLs instead of upload IDs.
+            must(style === 'model' && /^[a-f0-9]{64}$/.test(job.block.digests?.[i]), orderError)
+            const { bytes } = await downloaded(found[i])
+            const digest = await crypto.subtle.digest('SHA-256', bytes)
+            must(
+              Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('') ===
+                job.block.digests[i],
+              orderError,
+            )
+          }
+          const fields = decode(saved)
+          must(
+            markup(fields.text) === markup(text) &&
+              clean(fields.caption) === clean(caption) &&
+              clean(saved.anchorText) === clean(anchor) &&
+              JSON.stringify(stable(fields.details || {})) === JSON.stringify(stable(x)),
+            mismatch,
+          )
+          return next
+        }
+        throw new Stop('Блок пока не появился целиком. Проверьте черновик вручную перед повтором.')
+      }
+      let next = await verifyPost(style === 'model' ? 0 : ids.length)
+      if (style === 'model') {
+        for (let i = 0; i < ids.length; i++) {
+          // Each request may change the remote draft even if the response is lost.
+          // Never repeat a POST on timeout. A fresh snapshot reconciles the journal.
+          guard()
+          const payload = { projectId: id, fileId: ids[i], fileName: names[i] }
+          if (!i) Object.assign(payload, { postId: confirmedId, additionalData: {} })
+          const response = await deadline(
+            API.request()
+              .endpoint(Endpoints.gateway)
+              .url(i ? 'metaverse/api/Model/SetPreview' : 'metaverse/api/Model/AddPackage')
+              .post()
+              .body(payload)
+              .send(),
+            45000,
+          )
+          must(response.ok, 'Редактор создал блок 3D. Проверьте привязку файла и превью перед продолжением.')
+          next = await verifyPost(i + 1)
+        }
+      }
+      return { ok: true, count: next.length, stamp: await fingerprint(next) }
+    } catch (e) {
+      return {
+        ok: false,
+        error:
+          e instanceof Stop ? e.message : 'Редактор не подтвердил запись. Проверьте черновик и соединение.',
+      }
     }
-    throw new Stop('Блок пока не появился целиком. Проверьте черновик вручную перед повтором.')
-  } catch(e) {
-    return {ok:false,error:e instanceof Stop ? e.message : 'Редактор не подтвердил запись. Проверьте черновик и соединение.'}
   }
 }

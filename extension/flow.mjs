@@ -1,4 +1,5 @@
-import {normalize, layouts, check} from './model.mjs'
+import {normalize, check} from './model.mjs'
+import {nativeBlock} from './post.mjs'
 
 export async function transfer({plan,send,readAsset,progress,initial,stop}) {
   const clean = normalize(plan)
@@ -19,8 +20,7 @@ export async function transfer({plan,send,readAsset,progress,initial,stop}) {
       check(r.fileId, 'Редактор не вернул идентификатор файла.')
       ids.push(r.fileId)
     }
-    const block={style:layouts[b.type].style,format:b.format||'plain',text:b.text||'',anchor:b.anchor||'',
-      caption:b.caption||'',color:b.color||'white',ids}
+    const block=nativeBlock(b,ids)
     progress(i, 'Сохраняю блок '+(i+1))
     state=await call('append',{block})
     check(state.count===i+1 && state.stamp, 'Редактор подтвердил неожиданное число блоков.')

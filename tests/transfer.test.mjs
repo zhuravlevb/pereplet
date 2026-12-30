@@ -413,3 +413,177 @@ test('Переименование в модели учитывает кавыч
   assert.equal(f.local.meta.title, 'Чужой вариант - "Дом"')
   assert.equal((await planTransfer({ ...request, local: f.local, common: verified })).reason, 'same')
 })
+
+import blocksCase from './blocks.json' with { type: 'json' }
+import { measure } from '../extension/model.mjs'
+
+async function allKinds(items = blocksCase.blocks) {
+  const f = await fixture()
+  const header = (s) => Buffer.concat([Buffer.from(s, 'binary'), Buffer.alloc(64)])
+  const mesh = header('glTF\x02\0\0\0\0\0\0\0\0\0\0\0JSON')
+  mesh.writeUInt32LE(mesh.length, 8)
+  const samples = {
+    'Грани.glb': mesh,
+    'Сгиб.fbx': header('Kaydara FBX Binary  \x00\x1a\x00'),
+    'Звук.wav': header('RIFF\0\0\0\0WAVE'),
+    'Ещё.mp3': header('\xff\xfb\x90\xc0'),
+  }
+  f.local.meta.title = blocksCase.title
+  f.local.blocks = items.map((b, i) => ({ ...structuredClone(b), id: 's' + i }))
+  for (const [name, data] of Object.entries(samples))
+    f.local.validation.assets.push({ name, copy: await hash(data), bytes: data.length })
+  f.io.asset = async (job, name) => {
+    const data = samples[name] || read(name)
+    return { name, mime: measure(name, data).mime, base64: data.toString('base64') }
+  }
+  f.options = { editor: f.editor, local: f.local, typography: true }
+  f.all = await planTransfer({ ...f.options, kind: 'push' })
+  return f
+}
+const named = (r, k) => r.additionalInfo.find((v) => v.name === k)?.value
+test('Переносит все 18 блоков через интерфейс редактора, повторная синхронизация пуста', async () => {
+  const f = await allKinds()
+  assert.equal(plannedUploads(f.all.job.body).length, 10)
+  const common = await execute(f.all.job, f.io)
+  const rows = f.data.rows
+  assert.equal(rows.length, 18)
+  assert.equal(common.partial, false)
+  assert.equal(JSON.parse(named(rows[3], 'quoteData')).author, 'Редакция «Поля»')
+  assert.deepEqual(
+    rows[7].attachments.map((a) => f.data.files[a.fileContainerId].mime),
+    ['audio/wav', 'audio/mpeg'],
+  )
+  assert.equal(rows[8].text, blocksCase.blocks[8].url)
+  assert.deepEqual(rows[9].projectIds, blocksCase.blocks[9].project_ids)
+  const chart = JSON.parse(named(rows[10], 'infographicData'))
+  assert.equal(chart.chartType, 'Столбчатая')
+  assert.equal(chart.rows[1].cells[chart.columns[0].id], 'В\u00a0обед')
+  assert.deepEqual(JSON.parse(named(rows[11], 'cardsInfo')), [{ cardId: 'sample-card', isPay: false }])
+  assert.deepEqual(rows[12].cardIds, blocksCase.blocks[12].card_ids)
+  assert.equal(rows[13].linkText, blocksCase.blocks[13].url)
+  assert.equal(rows[14].text, blocksCase.blocks[14].url)
+  assert.equal(named(rows[14], 'dual_greeting_imageFileId'), rows[14].attachments[0].fileContainerId)
+  assert.equal(named(rows[15], 'managerTestItemId'), 'sample-poll')
+  assert.equal(JSON.parse(named(rows[16], 'socialsLinks'))[1].text, 'Заметки о\u00a0печати')
+  const model = rows[17].attachments[0].additionalInfo
+  assert.equal(f.data.files[model.fileId].name, 'Грани.glb')
+  assert.equal(f.data.files[model.previewFileId].name, 'print.png')
+  assert.equal(common.doc.blocks[3].author, blocksCase.blocks[3].author)
+  const same = await planTransfer({ ...f.options, kind: 'sync', common })
+  assert.equal(same.reason, 'same')
+  // Deliberately change only attributes that were absent in legacy blocks.
+  const q = JSON.parse(named(rows[3], 'quoteData'))
+  rows[3].additionalInfo.find((x) => x.name === 'quoteData').value = JSON.stringify({
+    ...q,
+    sourceText: 'Новое издание',
+  })
+  f.local.blocks[12].card_ids.reverse()
+  f.local.blocks[13].url = 'https://example.org/books/2027'
+  f.local.blocks[10].rows[1][1] = '123,5'
+  const changed = await planTransfer({ ...f.options, kind: 'sync', common })
+  assert.deepEqual(
+    changed.job.body.remoteOps.map((o) => o.id),
+    ['s10', 's12', 's13'],
+  )
+  assert.deepEqual(
+    changed.job.body.localOps.map((o) => o.id),
+    ['s3'],
+  )
+  assert.deepEqual(plannedUploads(changed.job.body), [])
+  const saved = await execute(changed.job, f.io)
+  assert.equal(f.local.blocks[3].source, 'Новое издание')
+  assert.equal(
+    (await planTransfer({ ...f.options, local: f.local, kind: 'sync', common: saved })).reason,
+    'same',
+  )
+})
+test('Обратный перенос всех форматов и внешних проигрывателей не требует исходной папки', async () => {
+  for (const items of [blocksCase.blocks, blocksCase.more]) {
+    const f = await allKinds(items)
+    await execute(f.all.job, f.io)
+    const pull = await planTransfer({ editor: f.editor, kind: 'pull', library: 'two' })
+    assert.deepEqual(pull.job.body.skipped, [])
+    const saved = await execute(pull.job, f.io)
+    assert.equal(saved.partial, false)
+    assert.deepEqual(
+      f.local.blocks.map((b) => b.type),
+      items.map((b) => b.type),
+    )
+    f.local.blocks.forEach((b, i) => {
+      if (b.url) assert.equal(b.url, items[i].url)
+      assert.deepEqual(
+        b.files?.map((n) => n.split('.').at(-1)),
+        items[i].files?.map((n) => n.split('.').at(-1)),
+      )
+    })
+  }
+})
+test('Потеря подтверждения 3D не добавляет второй пост или второе превью', async () => {
+  const f = await allKinds(blocksCase.blocks.slice(-1))
+  const send = f.editor.send.bind(f.editor)
+  f.editor.send = async (arg) => {
+    const result = await send(arg)
+    if (arg.op === 'append') throw Error('offline')
+    return result
+  }
+  await assert.rejects(execute(f.all.job, f.io), /offline/)
+  assert.equal(f.data.rows.length, 1)
+  const interrupted = f.pending
+  f.editor.send = send
+  const { observed } = await inspectResume(interrupted, f.io)
+  assert.equal(observed.body.confirmed, 1)
+  await execute(interrupted, f.io)
+  assert.equal(f.data.rows.length, 1)
+  assert.equal(Object.keys(f.data.files).length, 2)
+})
+test('Не выдаёт пропавший файл или неподдерживаемые параметры за целый блок', async () => {
+  const f = await allKinds()
+  const common = await execute(f.all.job, f.io)
+  f.data.rows[3].additionalInfo.find((x) => x.name === 'quoteData').value = 'oops'
+  f.data.rows[8].text = '<iframe src="https://example.org/" onload="bad"></iframe>'
+  f.data.rows[11].additionalInfo.find((x) => x.name === 'cardsInfo').value =
+    '[{"cardId":"sample-card","isPay":true}]'
+  f.data.rows[17].attachments = []
+  const pull = await planTransfer({ editor: f.editor, kind: 'pull', library: 'two' })
+  assert.deepEqual(
+    pull.job.body.skipped.map((b) => b.index),
+    [3, 8, 11, 17],
+  )
+  await assert.rejects(planTransfer({ ...f.options, kind: 'sync', common }), /incomplete/)
+})
+
+test('При новом ID пакета 3D сверяет содержимое, при частичной записи не повторяет добавление', async () => {
+  for (const mode of ['renamed', 'wrongBytes', 'missingPoster', 'missingModel']) {
+    const f = await allKinds(blocksCase.blocks.slice(-1))
+    const send = f.editor.send.bind(f.editor)
+    f.editor.send = async (arg) => {
+      const result = await send(arg)
+      if (arg.op === 'append') {
+        const a = f.data.rows[0].attachments[0]
+        const meta = a.additionalInfo
+        if (mode === 'missingPoster') delete meta.previewFileId
+        else if (mode === 'missingModel') f.data.rows[0].attachments = []
+        else {
+          f.data.files['new-id'] =
+            mode === 'renamed' ? f.data.files[meta.fileId] : f.data.files[meta.previewFileId]
+          meta.fileId = 'new-id'
+          a.fileContainerId = 'new-id'
+        }
+        throw Error('offline')
+      }
+      return result
+    }
+    await assert.rejects(execute(f.all.job, f.io), /offline/)
+    f.editor.send = send
+    if (mode === 'renamed') {
+      const common = await execute(f.pending, f.io)
+      assert.equal(common.files['new-id'].name, 'Грани.glb')
+      assert.equal((await planTransfer({ ...f.options, kind: 'sync', common })).reason, 'same')
+    } else {
+      await assert.rejects(inspectResume(f.pending, f.io))
+      await assert.rejects(execute(f.pending, f.io))
+      assert.equal(f.pending.state, 'unknown')
+    }
+    assert.equal(f.data.rows.length, 1)
+  }
+})

@@ -1,6 +1,9 @@
 // Compare project content. Local block IDs match remote post IDs via the last
 // verified common base. Never infer identity from array position or the text.
-import { normalize, layouts, check, measure } from './model.mjs'
+import { normalize, check, measure } from './model.mjs'
+import { defaultColor, detailsOf, nativeBlock, ordered, readFields } from './post.mjs'
+import { binaryMimes } from './contracts.mjs'
+export { nativeBlock } from './post.mjs'
 
 export function plainBlock({ media, ...block }) {
   return block
@@ -12,8 +15,10 @@ export function legacy(doc) {
 }
 export function onDisk(doc) {
   const hashes = new Map(doc.validation.assets.map((a) => [a.name, a.copy]))
+  // The comparison base must stay independent of future edits to chart cells,
+  // lists of items, captions and the selected files.
   const blocks = doc.blocks.map((b) => ({
-    ...b,
+    ...structuredClone(b),
     ...(b.files ? { media: b.files.map((name) => hashes.get(name)) } : {}),
   }))
   const result = { title: doc.meta.title, blocks }
@@ -43,7 +48,8 @@ function key(block) {
     canonical(b.text, b.format === 'html'),
     canonical(b.anchor),
     canonical(b.caption),
-    (b.color || (b.type === 'heading' ? '#151515' : '')).toLowerCase(),
+    (b.color || defaultColor(b.type)).toLowerCase(),
+    ordered(detailsOf(b)),
     b.media || b.files || [],
   ])
 }
@@ -55,20 +61,8 @@ export function sameDoc(a, b) {
     a.blocks.every((v, i) => v.id === b.blocks[i].id && equal(v, b.blocks[i]))
   )
 }
-export function nativeBlock(b, ids) {
-  normalize({ version: 1, title: 'Pereplet', blocks: [(({ id, ...rest }) => rest)(plainBlock(b))] })
-  return {
-    style: layouts[b.type].style,
-    format: b.format || 'plain',
-    text: b.text || '',
-    anchor: b.anchor || '',
-    caption: b.caption || '',
-    color: b.color || (b.type === 'heading' ? '#151515' : 'white'),
-    ids,
-  }
-}
 export function rowMatches(row, b, ids) {
-  if (!row) return false
+  if (!row || row.unsupported) return false
   const planned = nativeBlock(b, ids)
   const html = planned.format === 'html'
   return (
@@ -76,7 +70,9 @@ export function rowMatches(row, b, ids) {
     canonical(planned.text, html) === canonical(row.text, html) &&
     canonical(planned.caption) === canonical(row.caption) &&
     canonical(planned.anchor) === canonical(row.anchor) &&
-    (b.type !== 'heading' || row.color.toLowerCase() === planned.color.toLowerCase()) &&
+    (!['medium', 'heading', 'quote', 'link'].includes(b.type) ||
+      row.color.toLowerCase() === planned.color.toLowerCase()) &&
+    JSON.stringify(ordered(row.details || {})) === JSON.stringify(ordered(planned.details || {})) &&
     JSON.stringify(ids) === JSON.stringify(row.attachments)
   )
 }
@@ -105,21 +101,9 @@ export async function readRemote(snapshot, common, editor) {
       check(row.remoteId && !mapping.has(row.remoteId), 'ambiguous')
       const id =
         ids.get(row.remoteId) || 'r-' + (await hash(new TextEncoder().encode(row.remoteId))).slice(0, 20)
-      const type = Object.keys(layouts).find((k) => layouts[k].style === row.style)
-      check(type, 'unsupported')
-      const block = { id, type }
-      if (row.anchor) block.anchor = row.anchor
-      if (type === 'text' || type === 'heading') {
-        check(!row.attachments.length && !row.caption, 'unsupported')
-        block.text = row.text
-        if (type === 'text' && /[<>]/.test(row.text)) {
-          block.format = 'html'
-          block.text = block.text.replace(/<br\s*\/?>/gi, '<br>').replace(/&nbsp;/gi, '\u00a0')
-        }
-        if (type === 'heading') block.color = row.color
-      } else {
-        check(!row.text, 'unsupported')
-        if (row.caption) block.caption = row.caption
+      const block = readFields(row, id)
+      const pending = []
+      if (row.attachments.length) {
         block.files = []
         block.media = []
         for (const fileId of row.attachments) {
@@ -127,7 +111,10 @@ export async function readRemote(snapshot, common, editor) {
           if (!files.has(fileId)) {
             const file = await editor.send({ op: 'media', fileId, stamp: snapshot.stamp })
             const bytes = from64(file.base64)
-            const suffix = { 'image/png': 'png', 'image/gif': 'gif', 'image/jpeg': 'jpg' }[file.mime]
+            const suffix =
+              { 'image/png': 'png', 'image/gif': 'gif', 'image/jpeg': 'jpg' }[file.mime] ||
+              Object.keys(binaryMimes).find((ext) => binaryMimes[ext] === file.mime)
+            check(suffix, 'missingMedia')
             const signature = await hash(bytes)
             const name = 'hse-' + signature.slice(0, 16) + '.' + suffix
             measure(name, bytes)
@@ -136,11 +123,12 @@ export async function readRemote(snapshot, common, editor) {
           const info = files.get(fileId)
           block.files.push(info.name)
           block.media.push(info.hash)
-          assets.set(fileId, info)
+          pending.push([fileId, info])
         }
       }
       legacy({ title: 'Pereplet', blocks: [block] })
       check(!mapping.has(id), 'ambiguous')
+      for (const [fileId, info] of pending) assets.set(fileId, info)
       mapping.set(id, row.remoteId)
       blocks.push(block)
     } catch (error) {

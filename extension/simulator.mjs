@@ -6,6 +6,7 @@ import { blank, coverBytes, sameAppearance, validateAppearance } from './model-a
 
 const uid = () => crypto.randomUUID().replaceAll('-', '')
 const endpoints = {
+  gateway: 'https://api.mediiia.ru',
   geograffee: 'https://api.mediiia.ru/geograffee',
   longread: 'https://api.mediiia.ru/longreads',
   uploader: 'https://uploader.mediiia.ru',
@@ -53,6 +54,21 @@ export class ModelStore {
   }
 }
 
+const { encode } = inEditor(null, null)
+function rowContent(b) {
+  return {
+    style: b.style,
+    text: b.text,
+    caption: b.imgCaption,
+    color: b.color,
+    anchorText: b.anchorText,
+    projectIds: b.projectIds,
+    cardIds: b.cardIds,
+    linkText: b.linkText,
+    additionalInfo: structuredClone(b.additionalInfo),
+  }
+}
+
 function realm(doc, incoming) {
   const { project, rows, files } = doc
   const response = (obj) => ({ ok: true, status: 200, json: async () => structuredClone(obj) })
@@ -64,13 +80,21 @@ function realm(doc, incoming) {
   }
   const API = {
     request() {
+      let host, route, data, method
       return {
         endpoint(e) {
-          check(e === endpoints.longread, 'endpoint')
+          check([endpoints.longread, endpoints.gateway].includes(e), 'endpoint')
+          host = e
           return this
         },
         url(s) {
-          check(s === 'api/post/GetMany', 'read')
+          route = s
+          check(
+            host === endpoints.longread
+              ? s === 'api/post/GetMany'
+              : ['metaverse/api/Model/AddPackage', 'metaverse/api/Model/SetPreview'].includes(s),
+            'route',
+          )
           return this
         },
         addQuery() {
@@ -80,10 +104,45 @@ function realm(doc, incoming) {
           return this
         },
         get() {
+          method = 'GET'
+          return this
+        },
+        post() {
+          method = 'POST'
+          return this
+        },
+        body(payload) {
+          data = payload
           return this
         },
         send() {
-          return response(rows)
+          if (method === 'GET' && host === endpoints.longread) return response(rows)
+          const b = rows.at(-1)
+          check(
+            host === endpoints.gateway &&
+              method === 'POST' &&
+              b?.style === 'model' &&
+              data.projectId === project.projectId &&
+              files[data.fileId]?.name === data.fileName,
+            'target',
+          )
+          if (route === 'metaverse/api/Model/AddPackage') {
+            check(b.postId === data.postId && !b.attachments.length, 'order')
+            b.attachments.push({
+              postAttachmentId: uid(),
+              fileContainerId: data.fileId,
+              additionalInfo: { source: 'models3d', fileId: data.fileId, fileName: data.fileName },
+            })
+          } else {
+            check(
+              route === 'metaverse/api/Model/SetPreview' &&
+                b.attachments.length === 1 &&
+                !b.attachments[0].additionalInfo.previewFileId,
+              'order',
+            )
+            b.attachments[0].additionalInfo.previewFileId = data.fileId
+          }
+          return response({})
         },
       }
     },
@@ -101,16 +160,8 @@ function realm(doc, incoming) {
   const native = {
     addLongReadPost(b, done, fail) {
       add(
-        {
-          longreadId: b.lgid,
-          style: b.style,
-          position: b.num,
-          text: b.text,
-          caption: b.imgCaption,
-          color: b.color,
-          anchorText: b.anchorText,
-        },
-        b.imageid ? [b.imageid] : [],
+        { ...rowContent(b), longreadId: b.lgid, position: b.num },
+        b.imageid ? [b.imageid] : (b.attachmentsData || []).map((t) => t.id),
         done,
       )
     },
@@ -270,24 +321,35 @@ export class ModelEditor {
         rows.splice(op.to, 0, ...rows.splice(index, 1))
       } else {
         check(op.action === 'replace', 'unknown')
-        const { style, text, anchor, caption, color, ids } = op.block
+        const { style, ids } = op.block
         check(
           ids.every((id) => Object.hasOwn(files, id)),
           'upload',
         )
+        const serialized = encode(op.block, project.projectId)
         Object.assign(row, {
-          style,
-          text,
-          caption,
-          color,
-          anchorText: anchor,
-          attachments: ids.map(
-            (id) =>
-              row.attachments.find((f) => f.fileContainerId === id) || {
-                postAttachmentId: uid(),
-                fileContainerId: id,
-              },
-          ),
+          ...rowContent(serialized),
+          attachments:
+            style === 'model'
+              ? [
+                  {
+                    postAttachmentId: uid(),
+                    fileContainerId: ids[0],
+                    additionalInfo: {
+                      source: 'models3d',
+                      fileId: ids[0],
+                      fileName: op.block.names[0],
+                      ...(ids[1] ? { previewFileId: ids[1] } : {}),
+                    },
+                  },
+                ]
+              : ids.map(
+                  (id) =>
+                    row.attachments.find((f) => f.fileContainerId === id) || {
+                      postAttachmentId: uid(),
+                      fileContainerId: id,
+                    },
+                ),
         })
       }
       rows.forEach((r, i) => {

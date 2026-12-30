@@ -11,7 +11,7 @@ const asset=async name=>({name,mime:'image/png',base64:read(name).toString('base
 export {id,lgid,addr}
 const id='a'.repeat(32), lgid='b'.repeat(32)
 const addr='https://hsedesign.ru'
-const endpoints={geograffee:'https://api.mediiia.ru/geograffee',longread:'https://api.mediiia.ru/longreads',uploader:'https://uploader.mediiia.ru'}
+const endpoints={gateway:'https://api.mediiia.ru',geograffee:'https://api.mediiia.ru/geograffee',longread:'https://api.mediiia.ru/longreads',uploader:'https://uploader.mediiia.ru'}
 
 export function fixture(opts={}){
   const project={projectId:id, longreadId:lgid, status:0, projectType:'container',
@@ -23,13 +23,21 @@ export function fixture(opts={}){
   const ProjectAPI={Get({idProject}){assert.equal(idProject,id);log.push('project');return response(project,opts.projectStatus)}}
   const API={request(){
     const query={},headers={}
+    let gateway=false,route,post
     return {
-      endpoint(e){assert.equal(e,endpoints.longread);return this},
-      url(s){assert.equal(s,'api/post/GetMany');return this},
+      endpoint(e){gateway=e===endpoints.gateway;if(!gateway)assert.equal(e,endpoints.longread);return this},
+      url(s){if(gateway)assert.match(s,/^metaverse\/api\/Model\/(?:AddPackage|SetPreview)$/);else assert.equal(s,'api/post/GetMany');route=s;return this},
       addQuery(k,v){query[k]=v;return this},
       headers(o){Object.assign(headers,o);return this},
       get(){return this},
+      post(){assert.ok(gateway);return this},
+      body(data){assert.ok(gateway);post=structuredClone(data);return this},
       send(){
+        if(gateway){
+          assert.ok(opts.gateway)
+          log.push(route)
+          return response({},opts.gateway(route,post,rows) || 200)
+        }
         assert.deepEqual(query,{idUser:'2',idLongread:lgid})
         assert.equal(headers.Sign,project.longreadSign)
         log.push('read')
@@ -52,9 +60,11 @@ export function fixture(opts={}){
   const api={
     addLongReadPost(b,done,fail){
       assert.equal(b.additionalInfo[0].value,id)
+      opts.nativePost?.(structuredClone(b))
       add({longreadId:b.lgid,userId:b.id,position:b.num,style:b.style,color:b.color,text:b.text,
-        caption:b.style==='image'?b.imgCaption:b.caption,anchorText:b.anchorText},
-        b.imageid?[b.imageid]:[],done,fail)
+        caption:b.style==='image'||b.style==='projects'?b.imgCaption:b.caption,anchorText:b.anchorText,
+        additionalInfo:b.additionalInfo,cardIds:b.cardIds,projectIds:b.projectIds,linkText:b.linkText},
+        b.imageid?[b.imageid]:(b.attachmentsData||[]).map(t=>t.id),done,fail)
     },
     addManyLongReadPost(files,userId,longreadId,firstLetter,title,text,color,position,c,p,style,caption,titlePosition,anchorText,rating,done,fail,ribbon,extra){
       assert.equal(extra[0].value,id)
@@ -66,7 +76,7 @@ export function fixture(opts={}){
     assert.equal(host().tag,'div')
     const events={}
     return {uppy:{on(k,cb){events[k]=cb},close(){log.push('close')}},
-      upload(f){assert.ok(f instanceof File);assert.equal(f.type,'image/png')
+      upload(f){assert.ok(f instanceof File);assert.ok((opts.mimeTypes||['image/png']).includes(f.type))
         uploads.push(f.name)
         if(opts.uploadError) return events['upload-error']()
         done('file'+uploads.length)
@@ -96,7 +106,7 @@ export function fixture(opts={}){
   chunks.push=entry=>{entry[2](load);return Array.prototype.push.call(chunks,entry)}
   // Mirror the isolated function serialization used by scripting.executeScript.
   const call=vm.runInNewContext('('+inEditor.toString()+')',{
-    location, crypto, atob, TextEncoder, File, URL, setTimeout, clearTimeout,
+    location, crypto, atob, btoa, TextEncoder, File, URL, setTimeout, clearTimeout, AbortSignal, fetch:opts.fetch,
     localStorage:{getItem(k){keys.push(k);assert.equal(k,'userId');return 'author-demo'}},
     document:{querySelector:q=>q==='#root .project-edit-longread'&&!opts.noEditor,createElement:tag=>({tag})},
     webpackChunkburgundy_geography_desktop:chunks

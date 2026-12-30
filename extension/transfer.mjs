@@ -174,6 +174,12 @@ export async function planTransfer({
   }
   if (body.remoteOps.length && !create && !snapshot.writable) reason = 'readOnly'
   if (!editor.model && body.remoteOps.some((op) => op.action !== 'append')) reason = 'manualEdit'
+  if (
+    !editor.model &&
+    snapshot?.modelEndpoint === false &&
+    body.remoteOps.some((op) => body.desired.blocks.find((b) => b.id === op.id)?.type === 'model')
+  )
+    reason = 'modelEndpoint'
   if (!reason && ready) legacy(printVersion(body))
   return { job, conflicts, ready: ready && !reason, reason, choices }
 }
@@ -230,8 +236,41 @@ function checkAfter(previous, current, pending, body) {
   } else check(op.action === 'title', 'unknown')
   check(eq(before, after), 'stale')
 }
-function acceptRemote(body, actual) {
-  checkAfter(body.expected, actual, body.pending, body)
+async function acceptRemote(body, actual, editor) {
+  const pending = body.pending
+  const aliases = []
+  const op = pending.op
+  let observed = pending
+  if (op.action === 'append' && printVersion(body).blocks.find((b) => b.id === op.id)?.type === 'model') {
+    const saved = actual?.blocks?.at(-1)
+    const ids = saved?.attachments
+    check(
+      actual?.count === body.expected.count + 1 &&
+        saved?.style === 'model' &&
+        !saved.unsupported &&
+        ids?.length === pending.ids.length &&
+        ids.every(Boolean) &&
+        new Set(ids).size === ids.length,
+      'uncertain',
+    )
+    for (const [i, id] of ids.entries()) {
+      if (id === pending.ids[i]) continue
+      // Some model packages receive a fresh storage ID. A filename or a
+      // successful upload alone does not establish that it is our file.
+      const expected = body.files[pending.ids[i]]
+      check(expected && !Object.hasOwn(body.files, id), 'uncertain')
+      const file = await editor.send({ op: 'media', fileId: id, stamp: actual.stamp })
+      const data = from64(file.base64)
+      check(
+        measure(expected.name, data).mime === file.mime && (await hash(data)) === expected.hash,
+        'uncertain',
+      )
+      aliases.push([id, expected])
+    }
+    observed = { ...pending, ids }
+  }
+  checkAfter(body.expected, actual, observed, body)
+  for (const [id, file] of aliases) body.files[id] = file
   const action = body.pending.op.action
   if (action === 'create') body.create = false
   else {
@@ -331,7 +370,7 @@ async function reconcile(job, io, current) {
   if (action === 'local') {
     checkedLocal(await io.readBack(job), b)
     b.pending = null
-  } else acceptRemote(b, current)
+  } else await acceptRemote(b, current, io.editor)
   return action
 }
 
@@ -389,7 +428,7 @@ export async function execute(job, io) {
     if (b.create) {
       await before({ action: 'create' })
       await editor.create(printed.title)
-      acceptRemote(b, await snapshot())
+      await acceptRemote(b, await snapshot(), editor)
       await record('created')
     }
     while (b.cursor < b.remoteOps.length) {
@@ -399,7 +438,7 @@ export async function execute(job, io) {
         const file = op.name ? await io.asset(job, op.name) : null
         await before(op)
         await editor.setAppearance(b.expected.stamp, b.expected.appearance, op.value, file)
-        acceptRemote(b, await snapshot())
+        await acceptRemote(b, await snapshot(), editor)
         await record('appearanceSaved')
         continue
       }
@@ -428,17 +467,17 @@ export async function execute(job, io) {
           })
           check(reply?.fileId && /^[a-zA-Z0-9_-]{1,160}$/.test(reply.fileId), 'uncertainUpload')
           ids.push(reply.fileId)
-          b.files[reply.fileId] = { name, hash: target.media[i] }
+          b.files[reply.fileId] = { name, hash: target.media[i], size: data.byteLength }
           b.pending = null
           await record('uploaded', { name })
         }
       }
-      const block = blockOp ? nativeBlock(target, ids) : undefined
+      const block = blockOp ? nativeBlock(target, ids, b.files) : undefined
       await before(op, ids)
       if (op.action === 'append') {
         await editor.send({ op: 'append', block, stamp: b.expected.stamp, count: b.expected.count })
       } else await editor.modify(b.expected.stamp, { ...op, block, remoteId: b.ids[op.id] })
-      acceptRemote(b, await snapshot())
+      await acceptRemote(b, await snapshot(), editor)
       await record('confirmed', { action: op.action })
     }
     check(!io.stop?.(), 'stopped')
