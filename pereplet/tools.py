@@ -95,6 +95,7 @@ def create_mcp(studio: Studio, settings: Settings, browser):
             "schema": model.SCHEMA,
             "stable_local_id": "id",
             "units": "UTF-16",
+            "html": model.HTML,
             "max_transfer_bytes": 16 * 1024**2,
             "long_side": 5262,
             "short_side": 3720,

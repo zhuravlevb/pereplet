@@ -193,19 +193,29 @@ export async function inEditor(job, realm = globalThis) {
     let titleText=text
     if(html){
       const stack=[]
+      must(typeof text==='string' && text.length<=2400, 'Проверьте длину HTML.')
       titleText=''
-      for(const [i,t] of text.split(/(<\/?(?:h3|b|strong|em|i)>|<br>)/g).entries()){
+      for(const [i,t] of text.split(/(<\/?(?:h3|b|strong|em|i)>|<br>|<\/(?:a|span)>|<span style=" *(?:font-weight *: *[1-9]00|background(?:-color)? *: *#[a-fA-F0-9]{6}) *;? *">|<a href="https:\/\/[^\s\x00-\x1f\x7f<>"'\\]+?"(?: target="_blank" rel="(?:noopener noreferrer|noreferrer noopener)")?>)/g).entries()){
         if(!(i%2)){
           must(!/[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]|&(?:#|[A-Za-z][A-Za-z0-9]*;)/.test(t),'Недопустимый HTML.')
           titleText+=t
         }else if(t==='<br>')titleText+='\n'
         else if(t.startsWith('</')){
-          must(stack.pop()===t.slice(2,-1),'Непарный тег.')
+          const last=stack.pop()
+          must(last && last.tag===t.slice(2,-1) && titleText.slice(last.start).trim(),'Проверьте парные теги HTML.')
           if(t==='</h3>')titleText+='\n'
         }else{
-          const tag=t.slice(1,-1)
-          must((tag!=='h3'||!stack.length)&&!stack.includes(tag),'Неверная вложенность тегов.')
-          stack.push(tag)
+          const tag=t.slice(1,-1).split(' ')[0]
+          if(tag==='a'){
+            const href=t.split('"')[1]
+            let url
+            try {url=new URL(href)} catch {throw new Stop('Проверьте ссылку HTTPS.')}
+            must(/^https:\/\/[^/?#@\s]+(?:[/?#]|$)/u.test(href) && url.protocol==='https:' &&
+              url.hostname && !url.username && !url.password &&
+              !/&(?:#|[A-Za-z][A-Za-z0-9]*;)/u.test(href),'Проверьте ссылку HTTPS.')
+          }
+          must((tag!=='h3'||!stack.length)&&!stack.some(a=>a.tag===tag),'Неверная вложенность тегов.')
+          stack.push({tag,start:titleText.length})
         }
       }
       must(!stack.length && titleText.trim(),'Пустой или незавершённый HTML.')

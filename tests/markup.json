@@ -1,0 +1,33 @@
+{
+  "valid": [
+    "<span style=\"font-weight: 800\">жирный текст</span>",
+    "<em>наклонный текст</em>",
+    "<span style=\"background: #EADF00\">выделенный текст</span>",
+    "<h3>заголовок</h3>",
+    "<a href=\"https://google.com\" target=\"_blank\" rel=\"noopener noreferrer\">ссылка</a>",
+    "<h3><span style=\"font-weight:800;\">Глава 2</span></h3><a href=\"https://example.org/a?x=3&y=b#notes\"><em>Продолжение</em></a>",
+    "<span style=\"background-color:#EADF00;\">В цвете</span>"
+  ],
+  "invalid": [
+    "<span style=\"background: url(https://example.org)\">bad</span>",
+    "<span style=\"font-weight: 800;position:fixed\">bad</span>",
+    "<span style=\"background: #EADF00\" onclick=\"alert(1)\">bad</span>",
+    "<span class=\"link\">text</span>",
+    "<a href=\"javascript:alert(1)\">link</a>",
+    "<a href=\"https://user:pass@example.org/\">link</a>",
+    "<a href=\"https://example.org\" target=\"_blank\">link</a>",
+    "<a href=\"https://example.org\" target=\"_blank\" rel=\"opener\">link</a>",
+    "<a href=\"https://host/&NewLine;\">link</a>",
+    "<a href=\"https://host/a b\">link</a>",
+    "<a href=\"https://host\" onclick=\"alert(1)\">link</a>",
+    "<a href=\"https:///\">link</a>",
+    "<a href=\"https://example.org\"><a href=\"https://example.org\">link</a></a>",
+    "<a href=\"https://example.org\"><h3>Title</h3></a>",
+    "<a href=\"https://example.org\"></a>",
+    "text<span style=\"font-weight: 800\"> </span>",
+    "<span style=\"font-weight: 800\">text</em>",
+    "<style>body{display:none}</style>",
+    "<iframe src=\"https://google.com\"></iframe>",
+    "<svg onload=\"bad()\"></svg>"
+  ]
+}

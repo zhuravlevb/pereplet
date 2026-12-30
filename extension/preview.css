@@ -40,6 +40,9 @@ p,.rich {margin:0 auto;font-size:clamp(15px,2.25cqw,24px);line-height:1.5;max-wi
 h2 {margin:0;font:650 clamp(25px,4.7cqw,54px)/1.07 var(--work-font);letter-spacing:-.03em;padding:6%}
 .rich h3 {font-size:1.4em;font-weight:650;letter-spacing:-.02em;line-height:1.15;padding:0;margin:1em 0 .45em}
 .rich h3:first-child {margin-top:0}
+.rich a {color:inherit;text-decoration:underline;text-underline-offset:.14em;text-decoration-thickness:.07em}
+.rich a:hover {text-decoration-thickness:.12em}
+.rich a:focus-visible {outline:2px solid currentColor;outline-offset:3px}
 img {width:100%;height:auto;display:block}
 .pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1cqw}
 .missing {padding:16px;background:var(--work-warning);color:var(--work-danger);font-size:14px}

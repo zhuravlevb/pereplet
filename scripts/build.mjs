@@ -14,10 +14,10 @@ fs.mkdirSync(dest, { recursive: true })
 const release = parse('package.json')
 const manifest = parse('extension/manifest.json')
 if (manifest.version !== release.version) throw Error('Manifest version mismatch')
-const shapes = `archive-restore arrow-left arrow-left-right arrow-right book-open check chevron-down
+const shapes = `archive-restore arrow-left arrow-left-right arrow-right bold book-open check chevron-down
   chevron-right grip-vertical circle-alert circle-check circle-dashed circle-dot copy ellipsis external-link
   download eye file-archive file-plus-2 files folder folder-down folder-input folder-open git-commit-horizontal
-  git-compare globe hard-drive history image image-up images info link-2 minus monitor moon panel-left-close
+  git-compare globe hard-drive heading-3 highlighter history image image-up images info italic link-2 minus monitor moon panel-left-close
   palette panel-left-open pause pencil plus refresh-cw replace rotate-ccw scan search settings settings-2
   square sun trash-2 triangle-alert unplug x`.split(/\s+/)
 const svg = (name) => read('node_modules/lucide-static/icons/' + name + '.svg')
@@ -52,9 +52,9 @@ const shared = {
 }
 const inter = 'node_modules/@fontsource-variable/inter/'
 const fontCSS =
-  read(inter + 'wght.css')
+  (read(inter + 'wght.css') + read(inter + 'wght-italic.css'))
     .split('}')
-    .filter((css) => /inter-(?:cyrillic|latin)(?:-ext)?-wght-normal/.test(css))
+    .filter((css) => /inter-(?:cyrillic|latin)(?:-ext)?-wght-(normal|italic)/.test(css))
     .join('}') + '}'
 // The renderer runs in a blank offline document. Inline the same subsets
 // the extension loads locally, so the two previews break lines identically.

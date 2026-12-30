@@ -96,7 +96,7 @@ export function fixture(opts={}){
   chunks.push=entry=>{entry[2](load);return Array.prototype.push.call(chunks,entry)}
   // Mirror the isolated function serialization used by scripting.executeScript.
   const call=vm.runInNewContext('('+inEditor.toString()+')',{
-    location, crypto, atob, TextEncoder, File, setTimeout, clearTimeout,
+    location, crypto, atob, TextEncoder, File, URL, setTimeout, clearTimeout,
     localStorage:{getItem(k){keys.push(k);assert.equal(k,'userId');return 'author-demo'}},
     document:{querySelector:q=>q==='#root .project-edit-longread'&&!opts.noEditor,createElement:tag=>({tag})},
     webpackChunkburgundy_geography_desktop:chunks

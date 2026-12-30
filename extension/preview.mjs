@@ -18,7 +18,21 @@ function richNode(text) {
     if (!(i % 2)) current.append(document.createTextNode(p))
     else if (p.startsWith('</')) current = current.parentNode
     else {
-      const child = node(p.slice(1, -1))
+      const tag = p.slice(1, -1).split(' ')[0]
+      const child = node(tag)
+      if (tag === 'span') {
+        const [name, value] = p.split('"')[1].replace(';', '').split(':').map((x) => x.trim())
+        if (name === 'font-weight') child.style.fontWeight = value
+        else {
+          child.style.backgroundColor = value
+          child.style.color = foreground(value)
+        }
+      } else if (tag === 'a') {
+        child.href = p.split('"')[1]
+        child.target = '_blank'
+        child.rel = 'noopener noreferrer'
+        child.referrerPolicy = 'no-referrer'
+      }
       current.append(child)
       if (p !== '<br>') current = child
     }
@@ -108,7 +122,7 @@ class Presentation extends HTMLElement {
         part.role = 'button'
         part.setAttribute('aria-label', (en ? 'Edit block ' : 'Изменить блок ') + (i + 1))
         part.onclick = (e) => {
-          if (!e.target.closest('button')) onBlock(i)
+          if (!e.target.closest('button, a')) onBlock(i)
         }
         part.onkeydown = (e) => {
           if (e.target === part && ['Enter', ' '].includes(e.key)) {

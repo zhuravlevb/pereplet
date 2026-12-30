@@ -238,7 +238,11 @@ dialog::backdrop {background:var(--scrim)}
 .modal-title h2 {font-size:28px}
 .modal-bottom {justify-content:flex-end;margin-top:24px;flex-wrap:wrap}
 .field {display:flex;flex-direction:column;gap:8px}
-.field>span {font-size:14px}
+.field>span,.text-entry>label {font-size:14px}
+.text-tools {gap:4px;flex-wrap:wrap}
+.text-tools .icon {--button:36px;border-color:transparent}
+.inline-link input {flex:1;min-width:0}
+.text-entry textarea {min-height:9em}
 .paths {overflow-wrap:anywhere;max-height:170px;overflow:auto;padding-left:24px;font-size:14px}
 .image-input {display:flex;align-items:center;gap:12px;position:relative;padding:12px;overflow:hidden;border-radius:var(--control)}
 .image-input span {flex:auto;overflow-wrap:anywhere}

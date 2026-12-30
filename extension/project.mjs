@@ -20,6 +20,7 @@ import {
 import { appearanceDiff, editAppearance } from './appearance.mjs'
 import { cardMenu } from './library.mjs'
 import { normalize } from './model.mjs'
+import { textField } from './text-field.mjs'
 import { dragBlock, reorder } from './reorder.mjs'
 
 const filename = (names) => names?.join(', ')
@@ -184,9 +185,7 @@ function editBlock(i, add = false) {
     ${
       !isMedia()
         ? html`
-      <label class="field"><span>${blockLabel(type)} ${b.format ? '· HTML' : ''}</span>
-        <textarea name="text" maxlength=${type === 'text' ? 2400 : 800} .value=${b.text || ''} required autofocus></textarea>
-      </label>
+      ${textField(type, b.text)}
       ${type === 'heading' ? html`<label class="field"><span>${t('Фон заголовка', 'Heading background')}</span><input type="color" name="color" .value=${b.color || '#151515'}></label>` : nothing}
     `
         : html`
@@ -234,7 +233,7 @@ function editBlock(i, add = false) {
     l('save'),
     async (data) => {
       const block = b.id ? { type, id: b.id } : { type }
-      if (b.format) block.format = b.format
+      if (type === 'text' && /[<>]/.test(data.get('text'))) block.format = 'html'
       for (const field of ['text', 'anchor', 'caption', 'color'])
         if (data.get(field)) block[field] = data.get(field)
       const assets = new Map()

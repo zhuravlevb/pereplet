@@ -136,7 +136,9 @@ export function dialog(title, content, submit, accept, config = {}) {
   }
   const draw = () => {
     render(
-      html`<form @submit=${send}>
+      html`<form @submit=${send} @input=${(event) => {
+        event.currentTarget.querySelector('#modal-error').textContent = ''
+      }}>
       <div class="row modal-title"><h2 id="modal-heading">${title}</h2>${ib('x', l('close'), close)}</div>
       <div class="fields">${typeof content === 'function' ? content(draw, close) : content}</div>
       <div class="warning" role="alert" id="modal-error"></div>

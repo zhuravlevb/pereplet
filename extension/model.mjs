@@ -20,12 +20,12 @@ function plain(value, limit, where) {
   check(!/[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value), where + ' — разрешён только обычный текст без < и >')
   return value.trim()
 }
-// Only exact, attribute-free tags from the longread editor. Plain text, labels
-// and file names keep their original, stricter grammar.
+// This recogniser also runs in the isolated editor bridge and in JSON Schema.
+// The conformance corpus checks all three. No browser HTML parser is involved.
 export function richParts(text, where='Текст') {
-  const reason=where+' — разрешены только парные h3, b, strong, i, em и перенос br без атрибутов'
+  const reason=where+' — проверьте парные теги, стиль span и адрес HTTPS в ссылке'
   check(typeof text==='string' && text.length>0 && text.length<=2400,where+' — нужно 1–2400 знаков с учётом разметки')
-  const parts=text.split(/(<\/?(?:h3|b|strong|em|i)>|<br>)/g)
+  const parts=text.split(/(<\/?(?:h3|b|strong|em|i)>|<br>|<\/(?:a|span)>|<span style=" *(?:font-weight *: *[1-9]00|background(?:-color)? *: *#[a-fA-F0-9]{6}) *;? *">|<a href="https:\/\/[^\s\x00-\x1f\x7f<>"'\\]+?"(?: target="_blank" rel="(?:noopener noreferrer|noreferrer noopener)")?>)/g)
   let visible='', stack=[]
   for (const [i,p] of parts.entries()) {
     if (!(i%2)) {
@@ -38,13 +38,22 @@ export function richParts(text, where='Текст') {
       check(last && last.tag===p.slice(2,-1) && visible.slice(last.start).trim(),reason)
       if(last.tag==='h3')visible+='\n'
     } else {
-      const tag=p.slice(1,-1)
+      const tag=p.slice(1,-1).split(' ')[0]
+      if(tag==='a') check(safeLink(p.split('"')[1]),reason)
       check((tag!=='h3'||!stack.length) && !stack.some(a=>a.tag===tag),reason)
       stack.push({tag,start:visible.length})
     }
   }
   check(!stack.length && visible.trim(),reason)
   return {parts,plain:visible.trim()}
+}
+export function safeLink(href) {
+  if(typeof href!=='string' || !/^https:\/\/[^/?#@\s]+(?:[/?#]|$)/u.test(href) ||
+    /[\s\x00-\x1f\x7f<>"'\\]|&(?:#|[A-Za-z][A-Za-z0-9]*;)/u.test(href)) return false
+  try {
+    const url=new URL(href)
+    return url.protocol==='https:' && !!url.hostname && !url.username && !url.password
+  } catch {return false}
 }
 export function normalize(doc) {
   keys(doc, ['version','title','blocks'], 'Проект')

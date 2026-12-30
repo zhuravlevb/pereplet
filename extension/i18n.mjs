@@ -352,8 +352,8 @@ export function explain(err) {
     [/пункт меню повторяется/, 'Each menu label must be unique.'],
     [/цвет задаётся/, 'Choose a hex color such as #123ABC.'],
     [
-      /h3|разметки|тег|HTML/,
-      'Only paired h3, b, strong, i and em tags and plain br line breaks are supported.',
+      /h3|разметки|тег|HTML|ссылку HTTPS/,
+      'Check closing tags, span styles and HTTPS links. Use the examples under the text field.',
     ],
     [/нужен непустой текст/, 'Enter some text.'],
     [/обычный текст/, 'Remove angle brackets or unsupported formatting.'],

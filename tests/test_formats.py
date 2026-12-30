@@ -96,3 +96,14 @@ def test_text():
     fs = model.materialize("Текст", [{"type": "text", "format": "html", "text": text}])
     assert model.validate(fs)["valid"]
     assert model.legacy(fs)["blocks"][0]["text"] == text
+
+
+def test_markup_schema_and_adapter_share_one_corpus():
+    samples = json.loads((ROOT / "tests/markup.json").read_text())
+    assert model.TAG.pattern[1:-1] in model.BLOCKS["text_html"].schema["properties"]["text"]["pattern"]
+    for valid, cases in ((True, samples["valid"] + model.HTML["examples"]), (False, samples["invalid"])):
+        for text in cases:
+            fs = model.materialize("Шрифт", [{"type": "text", "format": "html", "text": text}])
+            assert model.validate(fs)["valid"] is valid, text
+            if valid:
+                assert model.legacy(fs)["blocks"][0]["text"] == text

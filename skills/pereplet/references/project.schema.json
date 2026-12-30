@@ -72,8 +72,8 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 2400,
-                "pattern": "^(?:[^<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]|</?(?:h3|b|strong|i|em)>|<br>)+$",
-                "description": "Attribute-free paired tags. Use literal Unicode and <br> for line breaks. The CLI checks nesting and rejects encoded entities."
+                "pattern": "^(?:[^<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]|</?(?:h3|b|strong|em|i)>|<br>|</(?:a|span)>|<span style=\" *(?:font-weight *: *[1-9]00|background(?:-color)? *: *#[a-fA-F0-9]{6}) *;? *\">|<a href=\"https://[^\\s\\x00-\\x1f\\x7f<>\"'\\\\]+?\"(?: target=\"_blank\" rel=\"(?:noopener noreferrer|noreferrer noopener)\")?>)+$",
+                "description": "Balanced h3, b, strong, i, em, br, span (one font weight or hex background), a (absolute HTTPS link). Use literal Unicode. See get_block_schema for examples and nesting rules."
               },
               "format": {
                 "const": "html"

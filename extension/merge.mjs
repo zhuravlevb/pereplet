@@ -114,7 +114,7 @@ export async function readRemote(snapshot, common, editor) {
         block.text = row.text
         if (type === 'text' && /[<>]/.test(row.text)) {
           block.format = 'html'
-          block.text = block.text.replace(/<br\s*\/?>/gi, '<br>').replace(/&nbsp;/gi, ' ')
+          block.text = block.text.replace(/<br\s*\/?>/gi, '<br>').replace(/&nbsp;/gi, '\u00a0')
         }
         if (type === 'heading') block.color = row.color
       } else {

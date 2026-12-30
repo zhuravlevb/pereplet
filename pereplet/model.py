@@ -30,7 +30,27 @@ BLOCKS = {
     for p in SCHEMA["properties"]["blocks"]["items"]["oneOf"]
 }
 FIELD_LIMITS = {"title": 150, "anchor": 60, "caption": 200}
-TAG = re.compile(r"(</?(?:h3|b|strong|em|i)>|<br>)")
+TAG = re.compile(
+    r"""(</?(?:h3|b|strong|em|i)>|<br>|</(?:a|span)>|<span style=" *(?:font-weight *: *[1-9]00|background(?:-color)? *: *#[a-fA-F0-9]{6}) *;? *">|<a href="https://[^\s\x00-\x1f\x7f<>"'\\]+?"(?: target="_blank" rel="(?:noopener noreferrer|noreferrer noopener)")?>)"""
+)
+HTML = {
+    "type": "text",
+    "format": "html",
+    "limit_including_tags": 2400,
+    "examples": [
+        '<span style="font-weight: 800">Жирный текст</span>',
+        "<em>Наклонный текст</em>",
+        '<span style="background: #EADF00">Выделенный текст</span>',
+        "<h3>Заголовок</h3>",
+        '<a href="https://example.org" target="_blank" rel="noopener noreferrer">Ссылка</a>',
+    ],
+    "rules": (
+        "Use literal Unicode and <br>. Close every nonempty pair. Keep h3 at the top level. "
+        "Also supports b, strong and i. Use one style per span, either font-weight (100 to 900 in steps "
+        "of 100) or background (#RRGGBB). Use absolute HTTPS links without credentials. "
+        "The extension typesets visible text only. Keep URLs, markup and author files intact."
+    ),
+}
 BLOCK_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,89}")
 
 
@@ -49,9 +69,23 @@ def plain(text, limit, field: str, rich=False):
     return text
 
 
+def safe_link(href: str):
+    if not isinstance(href, str) or not re.match(r"https://[^/?#@\s]+(?:[/?#]|$)", href):
+        return False
+    if re.search(r"""[\s\x00-\x1f\x7f<>"'\\]|&(?:#|[A-Za-z][A-Za-z0-9]*;)""", href):
+        return False
+    try:
+        url = urlsplit(href)
+        if url.port is not None and not 0 < url.port <= 65535:
+            return False
+        return bool(url.hostname and not url.username and not url.password)
+    except ValueError:
+        return False
+
+
 def markup(text: str):
     visible, stack = "", []
-    message = "Проверьте парные h3, b, strong, i, em и переносы br без атрибутов"
+    message = "Проверьте парные теги HTML, стиль span и адрес HTTPS в ссылке"
     for i, part in enumerate(TAG.split(text)):
         if not i % 2:
             require(not re.search(r"[<>]|&(?:#|[A-Za-z][A-Za-z0-9]*;)", part), message)
@@ -65,7 +99,9 @@ def markup(text: str):
             if tag == "h3":
                 visible += "\n"
         else:
-            tag = part[1:-1]
+            tag = part[1:-1].split(" ", 1)[0]
+            if tag == "a":
+                require(safe_link(part.split('"')[1]), "Проверьте ссылку HTTPS")
             require((tag != "h3" or not stack) and tag not in [t for t, _ in stack], message)
             stack.append((tag, len(visible)))
     require(not stack and visible.strip(), message)

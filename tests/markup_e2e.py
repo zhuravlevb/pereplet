@@ -1,0 +1,100 @@
+"""Edit marked-up presentation text in the installed MV3 build, with no external requests."""
+
+import os
+from extension_e2e import EXTENSION_ORIGIN, SCREENS, expect, inspection_copy, run
+
+
+def scenario(page, service, settings):
+    requests, errors = [], []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("request", lambda r: requests.append(r.url) if r.url.startswith("https:") else None)
+    page.set_default_timeout(20000)
+
+    def btn(name):
+        return page.get_by_role("button", name=name, exact=True).first
+
+    def shot(name):
+        page.mouse.move(0, 0)
+        page.evaluate("document.fonts.ready")
+        page.screenshot(path=SCREENS / (name + ".png"))
+        if os.getenv("PEREPLET_INSPECT_UI"):
+            inspection_copy(page, name, settings.api_key)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+
+    modal = page.locator("dialog[open]")
+    area = modal.locator("textarea[name=text]")
+
+    def select(word):
+        area.evaluate(
+            "(el,word)=>{const index=el.value.indexOf(word);if(index<0)throw Error(word);el.focus();el.setSelectionRange(index,index+word.length)}",
+            word,
+        )
+
+    def save():
+        modal.get_by_role("button", name="Сохранить версию", exact=True).click()
+
+    try:
+        page.goto(EXTENSION_ORIGIN + "/index.html")
+        page.locator("input[name=key]").fill(settings.api_key)
+        btn("Подключить").click()
+        page.locator(".card-body").filter(has_text="Карта звука").first.click()
+        btn("Тёмная").click()
+        btn("Добавить блок").click()
+        area.fill('<span style="display:none">Неверный стиль</span>')
+        save()
+        expect(modal.locator("#modal-error")).to_contain_text("span")
+        area.fill(
+            "Печать в два цвета\nВ мастерской мы печатали афиши для ярмарки книг. Сначала нанесли синий, затем жёлтый.\nКак устроена печать"
+        )
+        for word, button in [
+            ("Печать в два цвета", "Подзаголовок"),
+            ("афиши", "Жирный"),
+            ("синий", "Курсив"),
+            ("жёлтый", "Выделить цветом"),
+        ]:
+            select(word)
+            btn(button).click()
+        select("Как устроена печать")
+        btn("Добавить ссылку").click()
+        link = modal.get_by_label("Адрес ссылки")
+        link.fill("javascript:alert(1)")
+        btn("Вставить").click()
+        assert "javascript" not in area.input_value()
+        link.fill("https://example.org/print?x=3&y=b#notes")
+        link.press("Enter")
+        expect(modal.locator("#modal-error")).to_be_empty()
+        raw = area.input_value()
+        assert 'target="_blank" rel="noopener noreferrer"' in raw
+        assert 'style="font-weight: 800"' in raw and 'style="background: #EADF00"' in raw
+        assert "<em>синий</em>" in raw and "<h3>Печать в два цвета</h3>" in raw
+        page.set_viewport_size(dict(width=390, height=844))
+        shot("39-format-narrow")
+        save()
+        modal.wait_for(state="hidden")
+        page.set_viewport_size(dict(width=1440, height=1000))
+        rich = page.locator(".sheet pereplet-preview .rich").last
+        rich.scroll_into_view_if_needed()
+        expect(rich.locator("h3")).to_have_text("Печать в два цвета")
+        expect(rich.locator("span").first).to_have_css("font-weight", "800")
+        expect(rich.locator("em")).to_have_css("font-style", "italic")
+        expect(rich.locator("span").last).to_have_css("background-color", "rgb(234, 223, 0)")
+        expect(rich.locator("a")).to_have_attribute("target", "_blank")
+        expect(rich.locator("a")).to_have_attribute("rel", "noopener noreferrer")
+        assert rich.locator("a").get_attribute("href") == "https://example.org/print?x=3&y=b#notes"
+        assert not requests and not errors
+        project = next(p for p in service.projects("works") if p["title"] == "Карта звука")
+        doc = service.get("works", project["project_id"])
+        assert doc["blocks"][-1]["text"] == raw and doc["blocks"][-1]["format"] == "html"
+        shot("40-format-preview")
+        print(
+            "checked formatting, selection, safe link, no remote fetch, preview and saved markup",
+            flush=True,
+        )
+    except Exception:
+        print("page errors", errors, flush=True)
+        page.screenshot(path=SCREENS / "markup-failure.png")
+        raise
+
+
+if __name__ == "__main__":
+    run(scenario)
