@@ -1,4 +1,6 @@
 import { api, transport } from './api.mjs'
+import { downloadCover, swatch } from './appearance.mjs'
+import { coverBytes, sameAppearance } from './model-appearance.mjs'
 import { inEditor } from './editor.mjs'
 import { boundSend } from './binding.mjs'
 import { ModelEditor, ModelStore } from './simulator.mjs'
@@ -108,6 +110,17 @@ export function pull(mode = 'hse', id = null) {
 async function loadChoices(m, plan) {
   const { job } = plan
   for (const c of plan.conflicts) {
+    if (c.kind === 'cover') {
+      for (const digest of [c.local, c.remote]) {
+        if (!digest || m.thumbnails.has(digest)) continue
+        if (digest === c.local) m.thumbnails.set(digest, urlOf(await api.media(m.doc, m.doc.meta.cover)))
+        else {
+          const file = await m.editor.readCover(job.body.expected.stamp, digest)
+          m.thumbnails.set(digest, urlOf(new Blob([await coverBytes(file, digest)], { type: 'image/jpeg' })))
+        }
+      }
+      continue
+    }
     if (!mediaChanged(c)) continue
     for (const block of [c.local, c.remote]) {
       for (const digest of block?.media || []) {
@@ -138,7 +151,11 @@ async function preparePlan() {
       common,
       choices: m.choices,
     })
-    if (m.plan && m.plan.job.body.expected?.stamp !== plan.job.body.expected?.stamp) {
+    if (
+      m.plan &&
+      (m.plan.job.body.expected?.stamp !== plan.job.body.expected?.stamp ||
+        !sameAppearance(m.plan.job.body.expected?.appearance, plan.job.body.expected?.appearance))
+    ) {
       refreshChoice()
       throw Error('stale')
     }
@@ -180,6 +197,43 @@ function chooseTab(m) {
     push ? t('Скопировать название', 'Copy title') : l('ok'),
     () => (push ? clipboard(title) : undefined),
   )
+}
+function appearanceHelp(m) {
+  if (m.mode === 'model') return nothing
+  if (m.kind === 'pull')
+    return notice(
+      t(
+        'Pereplet сохранит доступные блоки. Обложку и фон можно добавить в «Оформлении».',
+        'Pereplet saves the available blocks. You can add a cover and page color in Appearance.',
+      ),
+    )
+  const doc = m.doc
+  if (!doc || doc.changed.length || (!doc.validation.cover?.valid && !doc.meta.background)) return nothing
+  // Download from the exact selected commit, including after a reconnect.
+  const pinned = { ...doc, version: doc.version || doc.head }
+  const cover = doc.validation.cover
+  const background = doc.meta.background
+  return html`<div class="surface-pane notes manual-appearance">
+    <h3>${t('Вручную в HSE Design', 'In the HSE Design editor')}</h3>
+    ${
+      cover?.valid
+        ? html`<p>${t('Скачайте обложку и выберите этот файл в карточке проекта.', 'Download the cover and select it in the project settings.')}</p>
+      <div class="row wrap">
+        ${btn('download', t('Скачать обложку', 'Download cover'), () => act(() => downloadCover(pinned)), 'flat')}
+        <small>JPEG 1140 × 1600 · ${bytes(cover.bytes)}</small>
+      </div>`
+        : nothing
+    }
+    ${
+      background
+        ? html`<p>${t('Скопируйте цвет и задайте его для фона презентации в редакторе.', 'Copy the color and use it for the page background in the editor.')}</p>
+      <div class="row wrap">
+        ${btn('copy', t('Скопировать цвет', 'Copy color'), () => clipboard(background), 'flat')}
+        <span class="row">${swatch(background)}<code>${background.toUpperCase()}</code></span>
+      </div>`
+        : nothing
+    }
+  </div>`
 }
 function selection(m) {
   const linked = s.links.filter((link) => link.target.startsWith(m.mode + ':') && !link.common.partial)
@@ -326,6 +380,7 @@ function selection(m) {
       </div>`
           : nothing
       }
+      ${appearanceHelp(m)}
     </aside>
   </div>`
 }
@@ -339,6 +394,12 @@ const actionName = (m) =>
       : l(m.kind)
 function details(ops, doc, side, m) {
   return html`<ul class="op-list">${ops.map((op) => {
+    if (op.action === 'appearance') {
+      const current = op.previous || m.plan.job.body.expected?.appearance
+      return html`
+        ${(current?.cover ?? null) !== op.value.cover ? html`<li><span>${l('cover')}</span><span>${op.name || t('Убрать', 'Remove')}</span></li>` : nothing}
+        ${(current?.background ?? null) !== op.value.background ? html`<li><span>${l('background')}</span><span class="row">${swatch(op.value.background)}${(op.value.background || '#ffffff').toUpperCase()}</span></li>` : nothing}`
+    }
     const i = doc.blocks.findIndex((b) => b.id === op.id)
     let removed
     if (op.action === 'remove') {
@@ -434,7 +495,11 @@ function review(m) {
               })}>
             <strong>${l(source)} ${c.choice === source ? icon('check') : nothing}</strong>
             ${mediaChanged(c) ? (c[source]?.media || []).map((digest, i) => html`<img src=${m.thumbnails.get(digest)} alt=${c[source].files[i]}>`) : nothing}
-            <span>${optionContent(c[source], m)}</span>
+            ${
+              c.kind === 'cover' && c[source]
+                ? html`<img src=${m.thumbnails.get(c[source])} alt=${l('cover')}>`
+                : html`<span class="row wrap">${c.kind === 'background' ? swatch(c[source]) : nothing}${optionContent(c[source], m)}</span>`
+            }
           </button>`,
         )}
         </div></div>`,
@@ -475,6 +540,7 @@ function review(m) {
         ${b.expected ? html`<small class="meta-pair"><code>${last(job.target)}</code><span>${b.expected.writable ? t('Черновик доступен', 'Draft available') : t('Только чтение', 'Read only')}</span></small>` : nothing}
         ${b.skipped.map((item) => notice(t('Пропуск', 'Skipped') + ' · ' + (item.index + 1) + ' · ' + item.style + ' · ' + explain(item.reason), 'warn'))}
       </div>
+      ${appearanceHelp(m)}
       ${
         unresolved
           ? notice(
@@ -574,6 +640,13 @@ function progress(m) {
                'After transfer, save manual editor changes, refresh the editor tab and check the attachments and layout.',
              )
        }</p>
+       ${
+         finished &&
+         model &&
+         [...job.body.remoteOps, ...job.body.localOps].some((op) => op.action === 'appearance')
+           ? html`<span class="row">${icon('circle-check')}${l('appearanceSaved')}</span>`
+           : nothing
+       }
        ${job.body.skipped.map((x) => notice(t('Пропущен блок ', 'Skipped block ') + (x.index + 1) + ' · ' + x.style, 'warn'))}
        ${
          finished && model
@@ -584,6 +657,7 @@ function progress(m) {
        }
        ${finished && !model ? btn('external-link', t('Вернуться в редактор', 'Return to editor'), () => act(() => chrome.tabs.update(s.binding.tabId, { active: true }))) : nothing}
       </div>
+      ${finished ? appearanceHelp(m) : nothing}
       <div class="surface-pane notes">
         <h3>${t('Операция', 'Operation')} ${last(job.id)}</h3>
         <dl class="receipt">

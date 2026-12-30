@@ -99,6 +99,20 @@ def scenario(page, service, settings):
         assert service.file(*project, poster.name, optimized=False)[0] == poster.read_bytes()
         assert service.file(*project, "pole-cover-2.jpg", optimized=False)[0] == drawing
         assert len(service.versions(*project)) == 2
+        btn("Перенос").click()
+        expect(page.locator(".manual-appearance")).to_contain_text("#153428")
+        btn("Скопировать цвет").click()
+        expect(page.locator("#feedback")).to_contain_text("Скопировано")
+        shot("38-transfer-appearance")
+        # No clipboard read permission or site connection is required by the extension.
+        page.get_by_role("combobox", name="Версии").select_option(before["head"])
+        expect(page.locator(".manual-appearance")).not_to_contain_text("#153428")
+        with page.expect_download() as downloaded:
+            btn("Скачать обложку").click()
+        assert (
+            downloaded.value.path().read_bytes() == service.file(*project, poster.name, before["head"])[0]
+        )
+        assert not service.journal.jobs()
         btn("Версии").click()
         btn("Сравнить").click()
         diff = page.locator(".paper-diff")

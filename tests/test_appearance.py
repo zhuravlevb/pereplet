@@ -191,3 +191,40 @@ def test_cover_changes_are_separate_from_the_hse_block_format():
     assert set(model.legacy(files)) == {"title", "version", "blocks"}
     issue = model.validate(files)["issues"][0]
     assert issue["field"] == "cover" and issue["code"] == "missing_cover"
+
+
+def test_editor_copy_can_change_cover_only_as_an_explicit_saved_edit(studio, created):
+    project = "one", created["project_id"]
+    original = picture()
+    saved = studio.update(
+        *project,
+        created["revision"],
+        cover="one.jpg",
+        assets={"one.jpg": original},
+        message="Обложка автора",
+    )
+    for replace, message in [(False, "Правка"), (True, None)]:
+        with pytest.raises(Problem) as ex:
+            studio.update(
+                *project,
+                saved["revision"],
+                cover="new.jpg",
+                assets={"new.jpg": picture()},
+                received=True,
+                replace_cover=replace,
+                message=message,
+            )
+        assert ex.value.code == "existing_cover"
+    current = studio.update(
+        *project,
+        saved["revision"],
+        cover="new.jpg",
+        assets={"new.jpg": picture(color="#ff0")},
+        background="#123456",
+        received=True,
+        replace_cover=True,
+        message="Обложка из модели",
+    )
+    assert current["meta"]["cover"] == "new.jpg" and current["meta"]["background"] == "#123456"
+    assert studio.file(*project, "one.jpg", optimized=False)[0] == original
+    assert next(a["received"] for a in current["validation"]["assets"] if a["name"] == "new.jpg")

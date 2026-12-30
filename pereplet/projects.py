@@ -319,7 +319,7 @@ class Studio:
                         meta["background"] = appearance.color(background)
                 if cover is not None:
                     require(
-                        (replace_cover and not received)
+                        (replace_cover and (not received or bool(message)))
                         or (not meta.get("cover") or meta["cover"] == cover),
                         "У проекта уже есть обложка. Сначала согласуйте замену с автором.",
                         "existing_cover",

@@ -42,7 +42,11 @@ async function fixture() {
   const io = {
     editor,
     local: async () => structuredClone(local),
-    asset: async (j, name) => ({ name, mime: 'image/png', base64: read(name).toString('base64') }),
+    asset: async (j, name) => ({
+      name,
+      mime: name.endsWith('.jpg') ? 'image/jpeg' : 'image/png',
+      base64: read(name).toString('base64'),
+    }),
     record: async (job, event, state, common) => {
       if (pending?.id === job.id) assert.equal(job.version, pending?.version)
       pending = structuredClone({ ...job, version: job.version + 1, state })
@@ -54,9 +58,15 @@ async function fixture() {
       for (const [name, blob] of assets) {
         validation.assets.push({ name, copy: await hash(new Uint8Array(await blob.arrayBuffer())) })
       }
+      const meta = job.kind === 'pull' ? {} : { ...local.meta }
+      if (doc.background !== undefined) meta.background = doc.background || null
+      if (doc.cover !== undefined) {
+        meta.cover = doc.cover || null
+        validation.cover = validation.assets.find((a) => a.name === doc.cover)
+      }
       local = {
         ...local,
-        meta: { title: doc.title },
+        meta: { ...meta, title: doc.title },
         blocks: doc.blocks,
         validation,
         changed: [],
@@ -263,4 +273,96 @@ test('При конфликте подписи и картинки под пре
   assert.equal(done.doc.blocks[0].media[0], original)
   assert.equal(f.local.blocks[0].caption, 'Новая подпись в черновике')
   assert.equal((await planTransfer({ ...args, local: f.local, common: done })).reason, 'same')
+})
+
+async function designed() {
+  const f = await fixture()
+  const name = 'pole-cover.jpg'
+  f.local.meta.cover = name
+  f.local.meta.background = '#f7f4e8'
+  f.local.validation.cover = { name, copy: await hash(read(name)), valid: true }
+  f.local.validation.assets.push(f.local.validation.cover)
+  f.initial = await planTransfer({ editor: f.editor, kind: 'push', local: f.local })
+  return f
+}
+test('Обложка и фон попадают в модель отдельно от шести блоков и возвращаются в новую папку', async () => {
+  const f = await designed()
+  assert.equal(plannedUploads(f.initial.job.body).length, 7)
+  const common = await execute(f.initial.job, f.io)
+  assert.equal(f.data.appearance.background, '#f7f4e8')
+  assert.equal(f.data.appearance.cover, await hash(read('pole-cover.jpg')))
+  assert.equal(f.data.rows.length, 6)
+  assert.equal(f.initial.job.body.confirmed, 6)
+  assert.equal(common.appearance.local.cover, common.appearance.remote.cover)
+  assert.equal(JSON.stringify(f.pending).includes('base64'), false)
+  const reverse = await planTransfer({ editor: f.editor, kind: 'pull', library: 'two' })
+  const saved = await execute(reverse.job, f.io)
+  assert.equal(f.local.meta.background, '#f7f4e8')
+  assert.equal(f.local.validation.cover.copy, common.appearance.remote.cover)
+  assert.equal(f.local.blocks.length, 6)
+  assert.equal(
+    (await planTransfer({ editor: f.editor, kind: 'sync', local: f.local, common: saved })).reason,
+    'same',
+  )
+})
+test('Сверка оформления не загружает файлы повторно и требует выбора при конфликте цвета', async () => {
+  const f = await designed()
+  const sync = { editor: f.editor, kind: 'sync', local: f.local, common: await execute(f.initial.job, f.io) }
+  f.local.meta.background = '#111122'
+  f.data.appearance.background = '#221144'
+  const conflict = await planTransfer(sync)
+  assert(!conflict.ready)
+  assert.equal(conflict.conflicts[0].kind, 'background')
+  const selected = await planTransfer({ ...sync, choices: { 'appearance:background': 'local' } })
+  assert(selected.ready)
+  assert.deepEqual(plannedUploads(selected.job.body), [])
+  const updated = await execute(selected.job, f.io)
+  assert.equal(f.data.appearance.background, '#111122')
+  assert.equal((await planTransfer({ ...sync, common: updated })).reason, 'same')
+  f.data.appearance.background = '#882233'
+  const change = await planTransfer({ ...sync, common: updated })
+  const after = await execute(change.job, f.io)
+  assert.equal(f.local.meta.background, '#882233')
+  assert.equal((await planTransfer({ ...sync, local: f.local, common: after })).reason, 'same')
+})
+test('При потере ответа обложка сверяется до продолжения', async () => {
+  const f = await designed()
+  const send = f.editor.setAppearance.bind(f.editor)
+  let calls = 0
+  f.editor.setAppearance = async (...args) => {
+    calls++
+    await send(...args)
+    throw Error('offline')
+  }
+  await assert.rejects(execute(f.initial.job, f.io), /offline/)
+  const pending = f.pending
+  assert.equal(pending.body.pending.op.action, 'appearance')
+  const { observed } = await inspectResume(pending, f.io)
+  assert.equal(observed.body.cursor, 1)
+  await execute(pending, f.io)
+  assert.equal(calls, 1)
+  assert.equal(f.data.rows.length, 6)
+  assert.equal(f.data.appearance.background, '#f7f4e8')
+})
+test('Правка цвета после проверки останавливает перенос до первой записи', async () => {
+  const f = await designed()
+  const common = await execute(f.initial.job, f.io)
+  f.local.meta.background = '#151516'
+  const change = await planTransfer({ editor: f.editor, kind: 'sync', local: f.local, common })
+  f.data.appearance.background = '#661133'
+  await assert.rejects(execute(change.job, f.io), /stale/)
+  assert.equal(f.data.appearance.background, '#661133')
+})
+test('Адаптер HSE получает только блоки, без обложки и настроек страницы', async () => {
+  const f = await designed()
+  await f.editor.create(f.local.meta.title)
+  f.data.project.cover = 'author'
+  const editor = { id: f.editor.id, model: false, send: f.editor.send.bind(f.editor) }
+  const actual = await planTransfer({ editor, kind: 'push', local: f.local })
+  assert(actual.job.body.remoteOps.every((op) => op.action === 'append'))
+  assert.equal(plannedUploads(actual.job.body).length, 6)
+  await execute(actual.job, { ...f.io, editor })
+  assert.equal(f.data.project.cover, 'author')
+  assert.equal(f.data.appearance, undefined)
+  assert.equal(f.data.rows.length, 6)
 })

@@ -2,6 +2,7 @@
 // like the live tab, but has no network access or browser-session integration.
 import { inEditor } from './editor.mjs'
 import { check } from './model.mjs'
+import { blank, coverBytes, sameAppearance, validateAppearance } from './model-appearance.mjs'
 
 const uid = () => crypto.randomUUID().replaceAll('-', '')
 const endpoints = {
@@ -219,7 +220,37 @@ export class ModelEditor {
     const result = await inEditor({ ...job, project: this.id }, env)
     check(result.ok, result.error)
     if (['append', 'upload'].includes(job.op)) await this.save(doc)
+    if (['snapshot', 'verify'].includes(job.op) && doc.appearance) {
+      validateAppearance(doc.appearance)
+      if (doc.appearance.cover) await coverBytes(doc.coverFile, doc.appearance.cover)
+      result.appearance = doc.appearance
+    }
     return result
+  }
+  async readCover(stamp, digest) {
+    const doc = await this.store.transaction(this.id)
+    const snapshot = await inEditor({ op: 'snapshot', project: this.id }, realm(doc))
+    check(snapshot.ok && snapshot.stamp === stamp && doc.appearance?.cover === digest, 'stale')
+    return doc.coverFile
+  }
+  async setAppearance(stamp, previous, next, file) {
+    validateAppearance(next)
+    const doc = await this.store.transaction(this.id)
+    const snapshot = await inEditor({ op: 'snapshot', project: this.id }, realm(doc))
+    check(
+      snapshot.ok &&
+        snapshot.writable &&
+        snapshot.stamp === stamp &&
+        sameAppearance(doc.appearance, previous),
+      'stale',
+    )
+    const old = doc.appearance || blank
+    if (next.cover !== old.cover) {
+      if (next.cover) await coverBytes(file, next.cover)
+      doc.coverFile = next.cover ? file : null
+    }
+    doc.appearance = { cover: next.cover, background: next.background }
+    await this.save(doc)
   }
   async modify(stamp, op) {
     const doc = await this.store.transaction(this.id)

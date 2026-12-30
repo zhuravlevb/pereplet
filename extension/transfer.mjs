@@ -2,6 +2,14 @@
 // The service stores receipts. It cannot call editor.send or trigger a resume.
 import { check, measure } from './model.mjs'
 import {
+  blank,
+  checkAppearance,
+  diskAppearance,
+  planAppearance,
+  receiveAppearance,
+  sameAppearance,
+} from './model-appearance.mjs'
+import {
   differences,
   from64,
   hash,
@@ -27,6 +35,7 @@ function retainedFile(body, op, block, index) {
 // caption-only edit does not re-upload the images already in the draft.
 export function plannedUploads(body) {
   return body.remoteOps.slice(body.cursor).flatMap((op, offset) => {
+    if (op.action === 'appearance' && op.name) return [{ name: op.name, hash: op.value.cover }]
     if (op.action !== 'append' && op.action !== 'replace') return []
     const block = body.desired.blocks.find((row) => row.id === op.id)
     return (block?.files || []).flatMap((name, i) => {
@@ -139,23 +148,41 @@ export async function planTransfer({ editor, local, library, common, kind, choic
     body.localOps = differences(empty(remote.doc.title), remote.doc)
     if (!remote.doc.title.trim() || !remote.doc.blocks.length) reason = 'incomplete'
   }
+  if (editor.model) {
+    planAppearance(job, local, common, choices, conflicts)
+    if (conflicts.some((c) => !['local', 'remote'].includes(c.choice))) ready = false
+    if (reason === 'same' && (body.localOps.length || body.remoteOps.length || conflicts.length))
+      reason = null
+  }
   if (body.remoteOps.length && !create && !snapshot.writable) reason = 'readOnly'
   if (!editor.model && body.remoteOps.some((op) => op.action !== 'append')) reason = 'manualEdit'
   if (!reason && ready) legacy(body.desired)
   return { job, conflicts, ready: ready && !reason, reason, choices }
 }
 
-const snapEqual = (a, b) => a?.stamp === b?.stamp && a?.count === b?.count
+const snapEqual = (a, b) =>
+  a?.stamp === b?.stamp && a?.count === b?.count && sameAppearance(a?.appearance, b?.appearance)
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 function checkAfter(previous, current, pending, body) {
   const op = pending.op
   if (op.action === 'create') {
-    check(current?.writable && !current.count && current.title === body.desired.title, 'uncertain')
+    check(
+      current?.writable &&
+        !current.count &&
+        current.title === body.desired.title &&
+        sameAppearance(current.appearance, blank),
+      'uncertain',
+    )
     return
   }
   check(current?.writable && previous?.writable, 'readOnly')
   check((op.action === 'title' ? op.title : previous.title) === current.title, 'stale')
+  if (op.action === 'appearance') {
+    check(current.stamp === previous.stamp && sameAppearance(current.appearance, op.value), 'uncertain')
+    return
+  }
+  check(sameAppearance(previous.appearance, current.appearance), 'stale')
   const before = previous.blocks.slice(),
     after = current.blocks.slice()
   const remoteId = op.id ? body.ids[op.id] : null
@@ -242,7 +269,9 @@ function checkedLocal(doc, body) {
     })
   }
   check(sameDoc(verified, wanted), 'uncertain')
-  body.localDone = { head: doc.head, revision: doc.revision }
+  const appearance = body.localOps.find((op) => op.action === 'appearance')
+  if (appearance) checkAppearance(doc, appearance)
+  body.localDone = { head: doc.head, revision: doc.revision, appearance: diskAppearance(doc) }
   return verified
 }
 
@@ -266,7 +295,13 @@ function verifyTarget(job, editor) {
     job.target === (editor.model ? 'model:' : 'hse:') + editor.id && !['done', 'stopped'].includes(job.state),
     'target',
   )
-  check(editor.model || (!b.create && b.remoteOps.every((op) => op.action === 'append')), 'manualEdit')
+  check(
+    editor.model ||
+      (!b.create &&
+        b.remoteOps.every((op) => op.action === 'append') &&
+        !b.localOps.some((op) => op.action === 'appearance')),
+    'manualEdit',
+  )
   legacy(b.desired)
 }
 
@@ -339,6 +374,15 @@ export async function execute(job, io) {
     }
     while (b.cursor < b.remoteOps.length) {
       const op = b.remoteOps[b.cursor]
+      if (op.action === 'appearance') {
+        check(editor.model, 'manualEdit')
+        const file = op.name ? await io.asset(job, op.name) : null
+        await before(op)
+        await editor.setAppearance(b.expected.stamp, b.expected.appearance, op.value, file)
+        acceptRemote(b, await snapshot())
+        await record('appearanceSaved')
+        continue
+      }
       const target = b.desired.blocks.find((row) => row.id === op.id)
       const blockOp = ['append', 'replace'].includes(op.action)
       const ids = b.uploaded
@@ -386,17 +430,16 @@ export async function execute(job, io) {
     }
     const remote = await readRemote(final, b, editor)
     check(eq(remote.skipped, b.skipped) && sameDoc(remote.doc, b.desired), 'uncertain')
-    let committed
+    let committed, verifiedLayout
     if (b.localOps.length || job.kind === 'pull') {
       if (!b.localDone) {
         const assets = await obtain(job, io, final.stamp, b.files, b.desired)
+        const payload = { title: b.desired.title, blocks: b.desired.blocks.map(plainBlock) }
+        const appearance = b.localOps.find((op) => op.action === 'appearance')
+        if (appearance) await receiveAppearance(appearance, editor, final.stamp, payload, assets)
         check(snapEqual(await snapshot(), final), 'stale')
         await before({ action: 'local' })
-        const saved = await io.saveLocal(
-          job,
-          { title: b.desired.title, blocks: b.desired.blocks.map(plainBlock) },
-          assets,
-        )
+        const saved = await io.saveLocal(job, payload, assets)
         checkedLocal(saved, b)
         b.pending = null
         await record('saved')
@@ -404,8 +447,9 @@ export async function execute(job, io) {
       const actual = await io.readBack(job)
       check(actual?.revision === b.localDone.revision, 'stale')
       committed = checkedLocal(actual, b)
+      verifiedLayout = b.localDone.appearance
     } else {
-      await ensureLocal(job, io)
+      verifiedLayout = diskAppearance(await ensureLocal(job, io))
       committed = b.desired
     }
     check(snapEqual(await snapshot(), final), 'stale')
@@ -426,6 +470,7 @@ export async function execute(job, io) {
       stamp: final.stamp,
       head: b.localDone?.head || job.head,
     }
+    if (editor.model) common.appearance = { local: verifiedLayout, remote: final.appearance || blank }
     await record('done', {}, 'done', common)
     return common
   } catch (error) {

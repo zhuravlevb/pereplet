@@ -69,6 +69,7 @@ export const labels = (key) =>
     save: t('Сохранить версию', 'Save version'),
     restore: t('Восстановить', 'Restore'),
     undo: t('Вернуть из корзины', 'Restore from trash'),
+    appearanceSaved: t('Оформление сохранено', 'Appearance saved'),
     appearance: t('Оформление', 'Appearance'),
     cover: t('Обложка', 'Cover'),
     background: t('Фон презентации', 'Page color'),

@@ -489,6 +489,12 @@ def test_ui(page, service, settings):
         btn("Перенести").click()
         accent(btn("Перенести в HSE Design"))
         shot("32-transfer")
+        with page.expect_download() as jpeg:
+            btn("Скачать обложку").click()
+        example = next(p for p in service.projects("works") if "книжной ярмарки" in p["title"])
+        copy = service.file("works", example["project_id"], "pole-cover.jpg", example["head"])[0]
+        assert jpeg.value.path().read_bytes() == copy
+        assert not service.journal.jobs()
         btn("Перенести в HSE Design").click()
         expect(page.locator("dialog .draft-title")).to_contain_text("Навигация для книжной ярмарки")
         page.keyboard.press("Escape")
@@ -499,7 +505,8 @@ def test_ui(page, service, settings):
         btn("Перенести в новый черновик").wait_for()
         assert not service.journal.jobs()
         shot("11-review")
-        expect(page.locator(".file-summary li")).to_have_count(6)
+        expect(page.locator(".file-summary li")).to_have_count(7)
+        expect(page.locator(".file-summary")).to_contain_text("pole-cover.jpg")
         btn("Перенести в новый черновик").click()
         page.locator("progress[value]:not([value='0'])").wait_for(timeout=45000)
         btn("Приостановить").click()
@@ -532,6 +539,9 @@ def test_ui(page, service, settings):
         assert sum(e["phase"] == "created" for e in resumed["events"]) == 1
         assert sum(e["phase"] == "uploaded" for e in resumed["events"]) == 6
         assert sum(e["phase"] == "resume" for e in resumed["events"]) == 1
+        assert sum(e["phase"] == "appearanceSaved" for e in resumed["events"]) == 1
+        assert resumed["body"]["expected"]["appearance"]["cover"] is not None
+        assert "base64" not in str(resumed["body"])
         shot("13-complete")
         btn("Изменить в модели").click()
         page.locator("dialog textarea").fill("Подпись из модели")
@@ -601,6 +611,12 @@ def test_ui(page, service, settings):
         assert len(service.journal.jobs()) == 3
         assert all(j["state"] == "done" for j in service.journal.jobs())
         btn("Открыть в Pereplet").click()
+        expect(page.locator("pereplet-preview .opening img")).to_be_visible(timeout=20000)
+        pulled = next(job for job in service.journal.jobs() if job["kind"] == "pull")
+        assert (
+            service.get(pulled["library"], pulled["project"])["validation"]["cover"]["source"]
+            == resumed["body"]["expected"]["appearance"]["cover"]
+        )
         btn("Библиотека").click()
         page.locator(".card img").first.wait_for()
         lifecycle(page, service, btn, shot)
