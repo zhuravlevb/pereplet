@@ -56,7 +56,9 @@ async function review(page, ctx, { width, plan, images }, renderer) {
       view.data = { doc: plan, images: new Map(Object.entries(images)) }
       const root = view.shadowRoot
       await Promise.all([...root.querySelectorAll('img')].map((img) => img.decode().catch(() => {})))
+      const fonts = await document.fonts.load('400 18px "Inter Variable"', 'Обложка Title')
       await document.fonts.ready
+      if (fonts.length < 2 || !fonts.every((f) => f.status === 'loaded')) throw Error('Inter is unavailable')
       const blocks = [...root.querySelectorAll('section')].map((s, index) => {
         const { height, top } = s.getBoundingClientRect()
         return {
@@ -70,6 +72,7 @@ async function review(page, ctx, { width, plan, images }, renderer) {
       })
       return {
         blocks,
+        font: getComputedStyle(view).fontFamily.split(',')[0].replaceAll('"', ''),
         height: document.documentElement.scrollHeight,
         overflow: document.documentElement.scrollWidth > innerWidth,
       }

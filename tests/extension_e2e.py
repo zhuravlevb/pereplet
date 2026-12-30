@@ -412,6 +412,21 @@ def test_ui(page, service, settings):
         btn("Библиотека").click()
         page.locator(".card-body").filter(has_text="книжной ярмарки").first.click()
         page.locator("pereplet-preview section").first.wait_for()
+        page.evaluate("document.fonts.ready")
+        cdp.send("DOM.getDocument", {"depth": -1, "pierce": True})
+        for selector in ("h1", "section p", "figcaption"):
+            obj = cdp.send(
+                "Runtime.evaluate",
+                {
+                    "expression": "document.querySelector('pereplet-preview').shadowRoot.querySelector('"
+                    + selector
+                    + "')"
+                },
+            )["result"]["objectId"]
+            nid = cdp.send("DOM.requestNode", {"objectId": obj})["nodeId"]
+            fonts = cdp.send("CSS.getPlatformFontsForNode", {"nodeId": nid})["fonts"]
+            print("Presentation fonts", selector, fonts, flush=True)
+            assert any(row["isCustomFont"] and "Inter" in row["familyName"] for row in fonts)
         shot("08-preview")
         btn("Тёмная").click()
         page.mouse.move(0, 0)

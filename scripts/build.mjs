@@ -46,10 +46,25 @@ const shared = {
   loader: { '.css': 'text' },
   legalComments: 'inline',
 }
+const inter = 'node_modules/@fontsource-variable/inter/'
+const fontCSS =
+  read(inter + 'wght.css')
+    .split('}')
+    .filter((css) => /inter-(?:cyrillic|latin)(?:-ext)?-wght-normal/.test(css))
+    .join('}') + '}'
+// The renderer runs in a blank offline document. Inline the same subsets
+// the extension loads locally, so the two previews break lines identically.
+const standaloneFonts = fontCSS.replace(
+  /\.\/files\/([\w-]+\.woff2)/g,
+  (_, file) => 'data:font/woff2;base64,' + fs.readFileSync(inter + 'files/' + file).toString('base64'),
+)
 fs.mkdirSync('dist/renderer', { recursive: true })
 await build({
   ...shared,
   format: 'iife',
+  banner: {
+    js: `document.head.appendChild(document.createElement('style')).textContent=${JSON.stringify(standaloneFonts)};`,
+  },
   entryPoints: ['extension/preview.mjs'],
   plugins: [embed(['arrow-left', 'arrow-right'])],
   outfile: 'dist/renderer/preview.js',
@@ -97,12 +112,6 @@ for (const size of [16, 32, 48, 128]) {
   )
   files.push(file)
 }
-const inter = 'node_modules/@fontsource-variable/inter/'
-const fontCSS =
-  read(inter + 'wght.css')
-    .split('}')
-    .filter((css) => /inter-(?:cyrillic|latin)(?:-ext)?-wght-normal/.test(css))
-    .join('}') + '}'
 write(dest + 'fonts.css', fontCSS.replaceAll('./files/', './'))
 for (const [, font] of fontCSS.matchAll(/\.\/files\/([\w-]+\.woff2)/g)) {
   fs.copyFileSync(inter + 'files/' + font, dest + font)
