@@ -85,7 +85,7 @@ export function fixture(opts={}){
   // Rspack exposes factories in load.m. Inspect source without running them.
   const [apiId,blocksId,uploadId]=opts.ids || [99655,89438,97862]
   const modules={
-    [apiId]:{API,ProjectAPI,Endpoints:{...endpoints,...opts.hosts}},
+    [apiId]:{API,ProjectAPI,UploadFileAPI:opts.UploadFileAPI,ProjectUtils:opts.ProjectUtils,Endpoints:{...endpoints,...opts.hosts}},
     [blocksId]:{A:()=>({...api,...opts.methods})},
     [uploadId]:{BRGUploader}
   }
@@ -108,7 +108,9 @@ export function fixture(opts={}){
   const call=vm.runInNewContext('('+inEditor.toString()+')',{
     location, crypto, atob, btoa, TextEncoder, File, URL, setTimeout, clearTimeout, AbortSignal, fetch:opts.fetch,
     localStorage:{getItem(k){keys.push(k);assert.equal(k,'userId');return 'author-demo'}},
-    document:{querySelector:q=>q==='#root .project-edit-longread'&&!opts.noEditor,createElement:tag=>({tag})},
+    document:{activeElement:opts.activeElement,
+      querySelector:q=>q==='#lg-presentation-portal'?opts.portal:q==='#root .project-edit-longread'&&!opts.noEditor,
+      querySelectorAll:q=>q==='input[type=file]'?(opts.inputs||[]):[],createElement:tag=>({tag})},
     webpackChunkburgundy_geography_desktop:chunks
   })
   const send=async job=>structuredClone(await call({...job,project:id}))

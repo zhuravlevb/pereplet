@@ -82,6 +82,8 @@ export const labels = (key) =>
     save: t('Сохранить версию', 'Save version'),
     restore: t('Восстановить', 'Restore'),
     undo: t('Вернуть из корзины', 'Restore from trash'),
+    siteColor: t('Проверяем цвет фона', 'Checking the background color'),
+    siteCover: t('Проверяем обложку', 'Checking the cover'),
     appearanceSaved: t('Оформление сохранено', 'Appearance saved'),
     appearance: t('Оформление', 'Appearance'),
     cover: t('Обложка', 'Cover'),

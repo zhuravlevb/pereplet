@@ -1,5 +1,11 @@
 // Plan first. Only the extension's explicit confirmation handler runs a plan.
 // The service stores receipts. It cannot call editor.send or trigger a resume.
+import {
+  allowSiteOp,
+  planSiteAppearance,
+  checkSiteAppearance,
+  sendSiteAppearance,
+} from './site-appearance.mjs'
 import { check, measure } from './model.mjs'
 import { planTypography, printVersion, restoreSpelling, typesetText } from './typesetter.mjs'
 import {
@@ -36,6 +42,8 @@ function retainedFile(body, op, block, index) {
 // caption-only edit does not re-upload the images already in the draft.
 export function plannedUploads(body) {
   return body.remoteOps.slice(body.cursor).flatMap((op, offset) => {
+    if (op.action === 'siteCover')
+      return offset || !body.uploaded.length ? [{ name: op.name, hash: op.hash }] : []
     if (op.action === 'appearance' && op.name) return [{ name: op.name, hash: op.value.cover }]
     if (op.action !== 'append' && op.action !== 'replace') return []
     const block = body.desired.blocks.find((row) => row.id === op.id)
@@ -92,6 +100,8 @@ export async function planTransfer({
   kind,
   choices = {},
   typography = false,
+  cover = true,
+  background = true,
 }) {
   check(['push', 'pull', 'sync'].includes(kind), 'unknown')
   if (kind !== 'pull') check(local && !local.changed.length, 'dirty')
@@ -171,9 +181,9 @@ export async function planTransfer({
     if (conflicts.some((c) => !['local', 'remote'].includes(c.choice))) ready = false
     if (reason === 'same' && (body.localOps.length || body.remoteOps.length || conflicts.length))
       reason = null
-  }
+  } else await planSiteAppearance(job, local, editor, { cover, background })
   if (body.remoteOps.length && !create && !snapshot.writable) reason = 'readOnly'
-  if (!editor.model && body.remoteOps.some((op) => op.action !== 'append')) reason = 'manualEdit'
+  if (!editor.model && body.remoteOps.some((op) => !allowSiteOp(job, op))) reason = 'manualEdit'
   if (
     !editor.model &&
     snapshot?.modelEndpoint === false &&
@@ -207,6 +217,10 @@ function checkAfter(previous, current, pending, body) {
     return
   }
   check(sameAppearance(previous.appearance, current.appearance), 'stale')
+  if (checkSiteAppearance(previous.card, current.card, pending)) {
+    check(eq(previous.blocks, current.blocks), 'stale')
+    return
+  }
   const before = previous.blocks.slice(),
     after = current.blocks.slice()
   const remoteId = op.id ? body.ids[op.id] : null
@@ -355,8 +369,8 @@ function verifyTarget(job, editor) {
   check(
     editor.model ||
       (!b.create &&
-        b.remoteOps.every((op) => op.action === 'append') &&
-        !b.localOps.some((op) => op.action === 'appearance')),
+        b.remoteOps.every((op) => allowSiteOp(job, op)) &&
+        (job.kind === 'pull' || !b.localOps.some((op) => op.action === 'appearance'))),
     'manualEdit',
   )
   legacy(b.desired)
@@ -433,6 +447,12 @@ export async function execute(job, io) {
     }
     while (b.cursor < b.remoteOps.length) {
       const op = b.remoteOps[b.cursor]
+      if (op.action === 'siteCover' || op.action === 'siteColor') {
+        await sendSiteAppearance(job, op, io, before, record)
+        await acceptRemote(b, await snapshot(), editor)
+        await record('appearanceSaved', { action: op.action })
+        continue
+      }
       if (op.action === 'appearance') {
         check(editor.model, 'manualEdit')
         const file = op.name ? await io.asset(job, op.name) : null

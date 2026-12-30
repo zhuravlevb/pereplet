@@ -72,6 +72,8 @@ const initial = (kind, mode) => ({
   thumbnails: new Map(),
   selected: null,
   typography: true,
+  autoCover: true,
+  autoColor: true,
   doc: kind === 'pull' ? null : s.doc,
   editing: false,
 })
@@ -154,6 +156,8 @@ async function preparePlan() {
       common,
       choices: m.choices,
       typography: m.typography,
+      cover: m.autoCover,
+      background: m.autoColor,
     })
     if (
       m.plan &&
@@ -204,24 +208,68 @@ function chooseTab(m) {
 }
 function appearanceHelp(m) {
   if (m.mode === 'model') return nothing
-  if (m.kind === 'pull')
-    return notice(
-      t(
-        'Pereplet сохранит доступные блоки. Обложку и фон можно добавить в «Оформлении».',
-        'Pereplet saves the available blocks. You can add a cover and page color in Appearance.',
-      ),
-    )
+  const body = m.plan?.job?.body
+  if (m.kind === 'pull') {
+    if (body?.siteCoverSkipped)
+      return notice(
+        t(
+          'На сайте есть обложка, но получить JPEG 1140 × 1600 не удалось. Выберите оригинал в «Оформлении».',
+          'The site has a cover, but there’s no accessible 1140 × 1600 JPEG. Add the original in Appearance.',
+        ),
+        'warn',
+      )
+    return body
+      ? nothing
+      : notice(
+          t(
+            'Pereplet проверит блоки, фон и обложку. Для обложки нужен доступный JPEG 1140 × 1600.',
+            'Pereplet checks the blocks, background and cover. The cover must be an accessible 1140 × 1600 JPEG.',
+          ),
+        )
+  }
   const doc = m.doc
   if (!doc || doc.changed.length || (!doc.validation.cover?.valid && !doc.meta.background)) return nothing
   // Download from the exact selected commit, including after a reconnect.
   const pinned = { ...doc, version: doc.version || doc.head }
   const cover = doc.validation.cover
   const background = doc.meta.background
+  const card = body?.expected?.card
+  const offer = m.step === 'select' && m.kind === 'push'
+  const change = (field, label) => html`<label class="type-choice">
+    <input type="checkbox" .checked=${m[field]} @change=${(e) => {
+      m[field] = e.target.checked
+      m.plan = null
+      m.error = null
+      nav.render()
+    }}>
+    <span>${label}</span>
+  </label>`
+  const planned = (action) => body?.remoteOps.some((op) => op.action === action)
+  const helpCover = cover?.valid && !planned('siteCover')
+  const helpColor = background && !planned('siteColor') && card?.color !== background
+  if (!helpCover && !helpColor) return nothing
   return html`<div class="surface-pane notes manual-appearance">
-    <h3>${t('Вручную в HSE Design', 'In the HSE Design editor')}</h3>
+    <h3>${l('appearance')}</h3>
     ${
-      cover?.valid
-        ? html`<p>${t('Скачайте обложку и выберите этот файл в карточке проекта.', 'Download the cover and select it in the project settings.')}</p>
+      helpCover
+        ? html`${
+            offer
+              ? change(
+                  'autoCover',
+                  t('Загрузить обложку, если в черновике её нет', 'Upload the cover if the draft has none'),
+                )
+              : html`<p>${
+                  card?.state === 'present'
+                    ? t(
+                        'В черновике уже есть обложка. Она останется на месте.',
+                        'The draft keeps its existing cover.',
+                      )
+                    : t(
+                        'Чтобы добавить обложку вручную, скачайте файл и выберите его в карточке проекта.',
+                        'Download the cover and choose it in the project settings.',
+                      )
+                }</p>`
+          }
       <div class="row wrap">
         ${btn('download', t('Скачать обложку', 'Download cover'), () => act(() => downloadCover(pinned)), 'flat')}
         <small>JPEG 1140 × 1600 · ${bytes(cover.bytes)}</small>
@@ -229,12 +277,23 @@ function appearanceHelp(m) {
         : nothing
     }
     ${
-      background
-        ? html`<p>${t('Вставьте код цвета в настройках фона презентации.', 'Paste this color code into the page background settings.')}</p>
+      helpColor
+        ? html`${
+            offer
+              ? change(
+                  'autoColor',
+                  t(
+                    'Задать цвет вместо белого фона, если редактор это позволяет',
+                    'Set the page color if the background is white and the editor allows it',
+                  ),
+                )
+              : html`<p>${t('Фон останется прежним. Чтобы задать цвет вручную, вставьте код в настройках презентации.', 'To change the current background, paste this code into the page settings.')}</p>`
+          }
       <div class="row wrap">
         ${btn('copy', t('Скопировать цвет', 'Copy color'), () => clipboard(background), 'flat')}
         <span class="row">${swatch(background)}<code>${background.toUpperCase()}</code></span>
-      </div>`
+      </div>
+      <small>${t('На телефоне HSE Design может сбросить выбранный цвет.', 'HSE Design may reset a custom color on mobile.')}</small>`
         : nothing
     }
   </div>`
@@ -411,6 +470,9 @@ const actionName = (m) =>
       : l(m.kind)
 function details(ops, doc, side, m) {
   return html`<ul class="op-list">${ops.map((op) => {
+    if (op.action === 'siteCover') return html`<li><span>${l('cover')}</span><span>${op.name}</span></li>`
+    if (op.action === 'siteColor')
+      return html`<li><span>${l('background')}</span><span class="row">${swatch(op.value)}${op.value.toUpperCase()}</span></li>`
     if (op.action === 'appearance') {
       const current = op.previous || m.plan.job.body.expected?.appearance
       return html`
@@ -492,7 +554,7 @@ function review(m) {
         <div><small>${resumable ? t('Осталось', 'Remaining') : t('Блоки', 'Blocks')}</small><strong>${resumable ? progress.total - progress.count : b.desired.blocks.length}</strong></div>
         ${
           m.kind === 'pull'
-            ? html`<div><small>${t('Изображения', 'Images')}</small><strong>${b.desired.blocks.reduce((n, x) => n + (x.files?.length || 0), 0)}</strong></div>`
+            ? html`<div><small>${t('Файлы', 'Files')}</small><strong>${b.desired.blocks.reduce((n, x) => n + (x.files?.length || 0), b.localOps.some((op) => op.action === 'appearance' && op.name) ? 1 : 0)}</strong></div>`
             : html`<div><small>${t('Загрузки', 'Uploads')}</small><strong>${files.length}</strong></div>`
         }
         ${stats && !missing ? html`<div><small>${t('Для отправки', 'To upload')}</small><strong>${weight('bytes')}</strong></div>` : nothing}
@@ -622,8 +684,8 @@ async function run(m) {
 function progress(m) {
   const { job } = m.plan
   const { phase, action, count: done, total } = m.event
-  const percent = total ? Math.floor((done / total) * 100) : null
   const finished = job.state === 'done'
+  const percent = total ? Math.min(finished ? 100 : 99, Math.floor((done / total) * 100)) : null
   const title = finished ? l('done') : m.error ? l(job.state) : action ? l(action) : l(phase)
   const model = m.mode === 'model'
   return html`<div class="transfer-grid">
@@ -634,7 +696,7 @@ function progress(m) {
         ${percent !== null ? html`<strong>${percent}%</strong>` : nothing}
         <div class="row"><span>${job.kind === 'sync' ? t('Изменения', 'Changes') : t('Проверено блоков', 'Verified blocks')}</span>
           <span>${done} / ${total}</span></div>
-        <progress class=${percent === 100 ? 'full' : ''} value=${done} max=${total || 1} aria-label=${title}></progress>
+        <progress class=${percent === 100 ? 'full' : ''} value=${percent || 0} max="100" aria-label=${title}></progress>
       </div>
       ${m.error ? notice(m.error, 'warn') : nothing}
       <div class="row wrap">
@@ -668,8 +730,9 @@ function progress(m) {
        }</p>
        ${
          finished &&
-         model &&
-         [...job.body.remoteOps, ...job.body.localOps].some((op) => op.action === 'appearance')
+         [...job.body.remoteOps, ...job.body.localOps].some((op) =>
+           ['siteCover', 'siteColor', 'appearance'].includes(op.action),
+         )
            ? html`<span class="row">${icon('circle-check')}${l('appearanceSaved')}</span>`
            : nothing
        }

@@ -576,7 +576,10 @@ export function inEditor(job, realm = globalThis) {
     }
     try {
       guard()
-      must(reading || ['inspect', 'upload', 'append', 'verify'].includes(job.op), 'Такой операции нет.')
+      must(
+        reading || ['inspect', 'upload', 'append', 'verify', 'cover', 'background'].includes(job.op),
+        'Такой операции нет.',
+      )
       // Use the site's loaded modules. Check stable code markers before calling
       // them. No persistent hook, patched fetch, eval, or arbitrary request method.
       let load
@@ -619,7 +622,7 @@ export function inEditor(job, realm = globalThis) {
           throw new Stop(changed(role + '-EXPORT'))
         }
       }
-      const { API, Endpoints, ProjectAPI } = published('API', (m) => m || {})
+      const { API, Endpoints, ProjectAPI, UploadFileAPI, ProjectUtils } = published('API', (m) => m || {})
       must(typeof API?.request === 'function' && typeof ProjectAPI?.Get === 'function', changed('API-EXPORT'))
       must(
         Endpoints?.longread === 'https://api.mediiia.ru/longreads' &&
@@ -678,6 +681,175 @@ export function inEditor(job, realm = globalThis) {
         0,
         150,
       )
+      // In the project-card bundle, the settings component renders into this
+      // portal and owns onColorChange. Never synthesize ProjectAPI.Update: that
+      // payload includes authors, tags, publication settings and other edits.
+      const hex = (v) => {
+        if (typeof v !== 'string') return null
+        if (/^#[\da-f]{6}$/i.test(v)) return v.toLowerCase()
+        if (/^#[\da-f]{3}$/i.test(v)) return '#' + [...v.slice(1).toLowerCase()].map((c) => c + c).join('')
+        return null
+      }
+      function controls() {
+        if (article) return
+        const portal = document.querySelector('#lg-presentation-portal')
+        if (!portal?.children?.length) return
+        const found = new Map()
+        // Only the mounted project settings component, never other color
+        // controls (text, individual blocks, LMS). Do not traverse app state.
+        for (const el of Array.from(portal.children).slice(0, 12)) {
+          const key = Object.keys(el).find((k) => k.startsWith('__reactFiber$'))
+          let node = key && el[key]
+          for (let depth = 0; node && depth < 24; depth++, node = node.return) {
+            const p = node.memoizedProps
+            if (
+              p?.project?.projectId !== id ||
+              p.project.longreadId !== lgid ||
+              p.project.status !== 0 ||
+              p.isBilingual ||
+              !['container', 'fluid'].includes(p.vTYPE) ||
+              !hex(p.currentColor) ||
+              typeof p.hasCover !== 'boolean' ||
+              typeof p.onColorChange !== 'function' ||
+              typeof p.onSetProjectTags !== 'function' ||
+              typeof p.toggleHideTitle !== 'function'
+            )
+              continue
+            found.set(p.onColorChange, {
+              set: p.onColorChange,
+              view: p.vTYPE,
+              current: hex(p.currentColor),
+              hasCover: p.hasCover,
+            })
+          }
+        }
+        if (found.size === 1) return found.values().next().value
+      }
+      const coverRefs = (p) =>
+        Array.isArray(p.titleImages)
+          ? Array.from(
+              new Set(p.titleImages.map((img) => img?.url).filter((v) => expectedType(v) === 'image/jpeg')),
+            ).slice(0, 6)
+          : []
+      async function cardState(p) {
+        const panel = controls()
+        const entries = p.titleImages
+        const known =
+          Array.isArray(entries) ||
+          (Object.hasOwn(p, 'titleImages') && entries === null) ||
+          (entries === undefined && panel?.hasCover === false)
+        const hasPhoto = !!(entries?.length || p.titleImages_en?.length)
+        // hasCover also includes a not-yet-saved local preview in the card.
+        let busy = !!(panel?.hasCover && !hasPhoto)
+        if (!article) {
+          const selected = Array.from(document.querySelectorAll?.('input[type=file]') || []).some(
+            (input) => !input.multiple && input.files?.length && input.files[0]?.type === 'image/jpeg',
+          )
+          busy ||= selected
+        }
+        if (!hasPhoto && typeof ProjectUtils?.getTitleImageOrUndefined === 'function') {
+          try {
+            busy ||= !!ProjectUtils.getTitleImageOrUndefined(p)
+          } catch {
+            busy = true
+          }
+        }
+        const state = hasPhoto ? 'present' : busy ? 'pending' : known ? 'empty' : 'unknown'
+        const raw = p.additionalInfo?.color
+        const color = hex(raw)
+        const refs = Array.isArray(entries)
+          ? entries.map((img) => [
+              img?.fileId || img?.file?.fileId || null,
+              String(img?.url || '').split(/[?#]/)[0],
+            ])
+          : []
+        const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(refs)))
+        const mark = Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('')
+        const idRef = refs.map((r) => r[0]).find(fileId)
+        const editable = !article && p.status === 0 && !p.isAdaptiveCard && !p.isBilingual
+        return {
+          state,
+          mark,
+          ref: idRef || null,
+          jpegCount: coverRefs(p).length,
+          color,
+          canCover: editable && state === 'empty' && typeof UploadFileAPI?.Upload === 'function',
+          canColor:
+            editable &&
+            panel?.view === 'container' &&
+            (!raw || color === '#ffffff') &&
+            panel.current === '#ffffff' &&
+            !busy,
+        }
+      }
+      const card = await cardState(project)
+      async function checkSetting(done) {
+        for (const wait of [0, 400, 900, 1700, 2900, 5000]) {
+          if (wait) await delay(wait)
+          guard()
+          const fresh = await deadline(read(ProjectAPI.Get({ idProject: id })), 20000)
+          draft(fresh)
+          must(
+            fresh.longreadId === lgid &&
+              (fresh.title?.find((x) => x.lang?.toLowerCase() === 'ru')?.name || '').slice(0, 150) === title,
+            conflict,
+          )
+          const status = await cardState(fresh)
+          if (done(status)) return { ok: true, mark: status.mark }
+        }
+        throw new Stop('Редактор не подтвердил оформление. Проверьте карточку проекта перед продолжением.')
+      }
+      async function changeSetting() {
+        must(localStorage.getItem('userId'), 'Войдите в HSE Design.')
+        if (job.op === 'background') {
+          const control = controls()
+          must(
+            !rows.length &&
+              card.canColor &&
+              control?.current === '#ffffff' &&
+              control.view === 'container' &&
+              /^#[\da-f]{6}$/.test(job.background) &&
+              (card.color === null || card.color === '#ffffff'),
+            conflict,
+          )
+          must(
+            document.activeElement?.matches?.('input:focus,textarea:focus,[contenteditable=true]:focus') !==
+              true,
+            'Сохраните правки в карточке и завершите ввод.',
+          )
+          control.set(job.background)
+          return checkSetting((next) => next.color === job.background && next.mark === card.mark)
+        }
+        must(job.op === 'cover' && card.canCover && fileId(job.fileId), conflict)
+        const response = await deadline(
+          UploadFileAPI.Upload({
+            fileId: job.fileId,
+            profileId: id,
+            service: 'geography',
+            entityType: 'projectimage',
+          }),
+          45000,
+        )
+        must(
+          response?.ok !== false &&
+            !(Number(response?.status) >= 400) &&
+            !response?.error &&
+            (!response?.errors || !Object.keys(response.errors).length),
+          'Сайт не подтвердил загрузку обложки. Проверьте карточку проекта.',
+        )
+        return checkSetting(
+          (next) =>
+            next.state === 'present' &&
+            next.color === card.color &&
+            (next.ref === job.fileId ||
+              (!next.ref &&
+                next.mark !== card.mark &&
+                (response?.ok === true ||
+                  (Number(response?.status) >= 200 && Number(response?.status) < 300) ||
+                  response?.success === true))),
+        )
+      }
+
       async function getRows() {
         const req = API.request()
           .endpoint(Endpoints.longread)
@@ -723,6 +895,9 @@ export function inEditor(job, realm = globalThis) {
           project.creatorId,
           project.projectType,
           project.status,
+          card.mark,
+          card.color,
+          card.state,
           title,
           fields,
         ])
@@ -734,8 +909,17 @@ export function inEditor(job, realm = globalThis) {
       if (reading) {
         guard()
         if (job.op === 'media') {
-          must(job.stamp === stamp && fileId(job.fileId), conflict)
-          const item = rows.flatMap(sources).find((a) => a.key === job.fileId)
+          must(job.stamp === stamp, conflict)
+          const wantCover = job.cover === true
+          must(
+            wantCover
+              ? Number.isInteger(job.coverIndex) && job.coverIndex >= 0 && job.coverIndex < card.jpegCount
+              : fileId(job.fileId),
+            conflict,
+          )
+          const item = wantCover
+            ? { refs: [coverRefs(project)[job.coverIndex]] }
+            : rows.flatMap(sources).find((a) => a.key === job.fileId)
           const { bytes, mime } = await downloaded(item)
           let binary = ''
           for (let i = 0; i < bytes.length; i += 16384)
@@ -769,6 +953,7 @@ export function inEditor(job, realm = globalThis) {
           status: project.status,
           blocks,
           modelEndpoint,
+          card,
         }
       }
       if (job.op === 'inspect') {
@@ -781,8 +966,10 @@ export function inEditor(job, realm = globalThis) {
       must(job.stamp === stamp && job.count === rows.length, conflict)
       if (job.op === 'verify') return { ok: true, count: rows.length, stamp }
       guard()
+      if (['cover', 'background'].includes(job.op)) return await changeSetting()
       if (job.op === 'upload') {
         const { mime, name, base64 } = job.file
+        if (job.cover) must(card.canCover && mime === 'image/jpeg', conflict)
         const cap = (mime?.startsWith('image/') ? 16 : 128) * 1024 * 1024
         must(
           validFile(name, mime) && typeof base64 === 'string' && base64.length <= 4 * Math.ceil(cap / 3),

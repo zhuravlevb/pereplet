@@ -1,4 +1,4 @@
-// Only the isolated editor model supports this separate pair of settings.
+// Full three-way appearance sync belongs to the isolated editor model.
 // Receipts store the two values and a file name. Bytes stay in the model or
 // the pinned Git version. No guessed website field or endpoint is involved.
 import { check, measure } from './model.mjs'
@@ -73,13 +73,15 @@ export function planAppearance(job, local, common, choices, conflicts) {
 }
 
 export async function receiveAppearance(op, editor, stamp, doc, assets) {
-  check(editor.model, 'manualEdit')
+  check(editor.model || sameAppearance(op.previous, blank), 'manualEdit')
   validateAppearance(op.value)
   if (op.previous.background !== op.value.background) doc.background = op.value.background || ''
   if (op.previous.cover === op.value.cover) return
   if (op.value.cover) {
     check(op.name && !assets.has(op.name), 'collision')
-    const file = await editor.readCover(stamp, op.value.cover)
+    const file = editor.model
+      ? await editor.readCover(stamp, op.value.cover)
+      : await editor.send({ op: 'media', cover: true, coverIndex: op.coverIndex, stamp })
     const data = await coverBytes(file, op.value.cover)
     assets.set(op.name, new Blob([data], { type: file.mime }))
   }
