@@ -6,6 +6,7 @@ import io
 import re
 import stat
 import tempfile
+import unicodedata
 import zipfile
 import zlib
 from pathlib import Path
@@ -280,8 +281,18 @@ def entries(archive):
             info.file_size < 2 * MIB or info.file_size <= max(1, info.compress_size) * 500,
             "Подозрительное сжатие ZIP",
         )
-        yield name, info
+        # A filesystem can return decomposed names for an unchanged Git tree.
+        # Keep the raw names in "seen" so distinct aliases are still rejected.
+        yield unicodedata.normalize("NFC", name), info
     case_check(seen)
+
+
+def canonical_images(blocks):
+    """Canonicalize file references, never author text, captions or Git objects."""
+    for block in blocks:
+        if isinstance(block.get("files"), list):
+            block["files"] = [media.image_name(n) for n in block["files"]]
+    return blocks
 
 
 def complete_snapshot(files):
@@ -290,13 +301,17 @@ def complete_snapshot(files):
     if "blocks.json" in files:
         blocks = from_json(files["blocks.json"], "blocks.json")
         # Preserve author JSON byte for byte when all IDs are already present.
-        with_ids = model.with_ids(blocks)
+        with_ids = canonical_images(model.with_ids(blocks))
         if with_ids != blocks:
             files["blocks.json"] = as_json(with_ids)
     check_files(files)
-    model.parse(files)
+    meta, _ = model.parse(files)
+    if "cover" in meta and (name := media.image_name(meta["cover"])) != meta["cover"]:
+        files["project.json"] = as_json({**meta, "cover": name})
     missing = []
-    catalog = media.catalogue(files)
+    supplied = media.catalogue(files)
+    case_check(supplied)
+    catalog = {media.image_name(key): value for key, value in supplied.items()}
     for path in files:
         if not path.startswith(media.ORIGINAL):
             continue
@@ -313,7 +328,7 @@ def complete_snapshot(files):
             )
             media.inspect_image(name, copy)
             catalog[name] = dict(source=digest(files[path]), copy=digest(copy))
-    if catalog and catalog != media.catalogue(files):
+    if catalog and catalog != supplied:
         files[media.CATALOG] = as_json(catalog)
     if missing:
         media.register(files, missing)
@@ -377,7 +392,7 @@ def load(archive, folder, *, preserve_history=True):
             and all(isinstance(b, dict) and "id" not in b for b in doc["blocks"]),
             "Проверьте формат HSE v1",
         )
-        work = model.materialize(doc["title"], doc["blocks"])
+        work = model.materialize(doc["title"], canonical_images(doc["blocks"]))
         work["sources/" + docs[0]] = source
         for key, contents in files.items():
             work[media.ORIGINAL + media.image_name(key)] = contents

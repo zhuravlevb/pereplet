@@ -180,3 +180,38 @@ def test_current_export_has_no_deleted_content_and_cannot_bypass_dirty_check(stu
     (Path(doc["path"]) / "blocks.json").write_text("[]")
     with pytest.raises(Problem):
         studio.export(*lib, studio.status(*lib)["revision"], include_history=False)
+
+
+def test_macos_names_keep_text_and_originals_in_zip_and_folder(studio):
+    import unicodedata
+
+    name = "Мой разворот..png"
+    decomposed = unicodedata.normalize("NFD", name)
+    assert name != decomposed
+    author_caption = "Мои\u0306 макет  "
+    raw = (ROOT / "examples/field.png").read_bytes()
+    meta = {"version": 1, "title": "Разворот", "cover": decomposed}
+    blocks = [{"type": "image", "files": [decomposed], "caption": author_caption}]
+    files = {
+        "project.json": json.dumps(meta).encode(),
+        "blocks.json": json.dumps(blocks).encode(),
+        "assets/originals/" + decomposed: raw,
+    }
+    doc = studio.load_archive("one", pack(files, "Моя папка/"))
+    assert doc["blocks"][0]["files"] == [name] and doc["meta"]["cover"] == name
+    assert doc["blocks"][0]["caption"] == author_caption
+    assert (Path(doc["path"]) / "assets/originals" / name).read_bytes() == raw
+    # APFS can present decomposed working filenames even if the Git trees use NFC.
+    with ZipFile(BytesIO(studio.export("one", doc["project_id"], doc["revision"]))) as full:
+        paths = {unicodedata.normalize("NFD", k): full.read(k) for k in full.namelist()}
+    restored = studio.load_archive("two", pack(paths))
+    assert restored["import_history"] == "preserved" and restored["head"] == doc["head"]
+    assert restored["blocks"] == doc["blocks"]
+    legacy = {"version": 1, "title": "Разворот", "blocks": blocks}
+    original = json.dumps(legacy).encode()
+    pasted = studio.load_archive("two", pack({"test.hse.json": original, decomposed: raw}))
+    assert pasted["blocks"][0]["files"] == [name]
+    assert (Path(pasted["path"]) / "sources/test.hse.json").read_bytes() == original
+    with pytest.raises(Problem):
+        studio.load_archive("one", pack({**files, "assets/originals/" + name: raw}))
+    assert len(studio.projects("one")) == 1

@@ -14,7 +14,13 @@ export const useKey = (value) => {
 
 export async function request(path, data, raw = false, credential = key) {
   check(credential, 'noKey')
-  check(path.startsWith('/') && !path.includes('..'), 'path')
+  // The URL parser resolves parent segments (also %2e%2e). A pair of
+  // literal dots inside an encoded title or filename is harmless.
+  const url = origin + path
+  check(
+    path.startsWith('/') && !path.startsWith('//') && !path.includes('#') && new URL(url).href === url,
+    'path',
+  )
   const headers = { Authorization: 'Bearer ' + credential }
   const options = {
     headers,
@@ -34,7 +40,7 @@ export async function request(path, data, raw = false, credential = key) {
   }
   let response
   try {
-    response = await fetch(origin + path, options)
+    response = await fetch(url, options)
   } catch (e) {
     throw Error(e.name === 'TimeoutError' ? 'timeout' : 'offline')
   }
