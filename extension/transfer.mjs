@@ -1,6 +1,7 @@
 // Plan first. Only the extension's explicit confirmation handler runs a plan.
 // The service stores receipts. It cannot call editor.send or trigger a resume.
 import { check, measure } from './model.mjs'
+import { planTypography, printVersion, restoreSpelling, typesetText } from './typesetter.mjs'
 import {
   blank,
   checkAppearance,
@@ -83,7 +84,15 @@ function separateMedia(remote, local, common) {
     block.files = row.attachments.map((id) => remote.files[id].name)
   }
 }
-export async function planTransfer({ editor, local, library, common, kind, choices = {} }) {
+export async function planTransfer({
+  editor,
+  local,
+  library,
+  common,
+  kind,
+  choices = {},
+  typography = false,
+}) {
   check(['push', 'pull', 'sync'].includes(kind), 'unknown')
   if (kind !== 'pull') check(local && !local.changed.length, 'dirty')
   if (kind === 'sync')
@@ -96,7 +105,8 @@ export async function planTransfer({ editor, local, library, common, kind, choic
   if (kind === 'push' && !create) {
     check(snapshot.writable, 'readOnly')
     check(snapshot.count === 0, 'notEmpty')
-    check(snapshot.title === disk.title, 'differentTitle')
+    const same = (v) => snapshot.title.replaceAll('\u00a0', ' ') === v.replaceAll('\u00a0', ' ')
+    check(same(disk.title) || (typography && same(typesetText(disk.title))), 'differentTitle')
     const inspected = await editor.send({ op: 'inspect' })
     check(inspected.stamp === snapshot.stamp, 'stale')
   }
@@ -133,6 +143,7 @@ export async function planTransfer({ editor, local, library, common, kind, choic
     reason = null
   if (kind === 'sync') {
     check(!remote.skipped.length, 'incomplete')
+    remote.doc = restoreSpelling(remote.doc, common)
     separateMedia({ ...remote, snapshot }, local, common)
     const compared = merge(common.doc, disk, remote.doc, choices)
     ;({ conflicts, ready } = compared)
@@ -142,12 +153,19 @@ export async function planTransfer({ editor, local, library, common, kind, choic
     if (!body.remoteOps.length && !body.localOps.length && sameDoc(common.doc, disk)) reason = 'same'
   } else if (kind === 'push') {
     body.desired = disk
-    body.remoteOps = differences(remote.doc, disk)
+    body.remoteOps = differences({ ...remote.doc, title: disk.title }, disk)
   } else {
     body.desired = remote.doc
     body.localOps = differences(empty(remote.doc.title), remote.doc)
     if (!remote.doc.title.trim() || !remote.doc.blocks.length) reason = 'incomplete'
   }
+  if (kind !== 'pull')
+    planTypography(
+      body,
+      typography,
+      kind === 'sync' ? common : null,
+      kind === 'push' && !create ? snapshot.title : null,
+    )
   if (editor.model) {
     planAppearance(job, local, common, choices, conflicts)
     if (conflicts.some((c) => !['local', 'remote'].includes(c.choice))) ready = false
@@ -156,7 +174,7 @@ export async function planTransfer({ editor, local, library, common, kind, choic
   }
   if (body.remoteOps.length && !create && !snapshot.writable) reason = 'readOnly'
   if (!editor.model && body.remoteOps.some((op) => op.action !== 'append')) reason = 'manualEdit'
-  if (!reason && ready) legacy(body.desired)
+  if (!reason && ready) legacy(printVersion(body))
   return { job, conflicts, ready: ready && !reason, reason, choices }
 }
 
@@ -170,7 +188,7 @@ function checkAfter(previous, current, pending, body) {
     check(
       current?.writable &&
         !current.count &&
-        current.title === body.desired.title &&
+        current.title === (body.print?.title || body.desired.title) &&
         sameAppearance(current.appearance, blank),
       'uncertain',
     )
@@ -187,7 +205,7 @@ function checkAfter(previous, current, pending, body) {
     after = current.blocks.slice()
   const remoteId = op.id ? body.ids[op.id] : null
   const source = before.findIndex((row) => row.remoteId === remoteId)
-  const target = body.desired.blocks.find((b) => b.id === op.id)
+  const target = printVersion(body).blocks.find((b) => b.id === op.id)
   if (op.action === 'append') {
     const saved = after.pop()
     check(
@@ -303,6 +321,7 @@ function verifyTarget(job, editor) {
     'manualEdit',
   )
   legacy(b.desired)
+  if (b.print) legacy(printVersion(b))
 }
 
 async function reconcile(job, io, current) {
@@ -337,6 +356,7 @@ export async function execute(job, io) {
   const { editor } = io,
     b = job.body
   verifyTarget(job, editor)
+  const printed = printVersion(b)
   let started = false
   async function record(phase, extra = {}, state = 'running', common = null) {
     const event = { phase, ...progressOf(job), ...extra }
@@ -368,7 +388,7 @@ export async function execute(job, io) {
     check(snapEqual(current, b.expected), 'stale')
     if (b.create) {
       await before({ action: 'create' })
-      await editor.create(b.desired.title)
+      await editor.create(printed.title)
       acceptRemote(b, await snapshot())
       await record('created')
     }
@@ -383,7 +403,7 @@ export async function execute(job, io) {
         await record('appearanceSaved')
         continue
       }
-      const target = b.desired.blocks.find((row) => row.id === op.id)
+      const target = printed.blocks.find((row) => row.id === op.id)
       const blockOp = ['append', 'replace'].includes(op.action)
       const ids = b.uploaded
       if (blockOp) {
@@ -429,7 +449,7 @@ export async function execute(job, io) {
       check(snapEqual(verify, final), 'stale')
     }
     const remote = await readRemote(final, b, editor)
-    check(eq(remote.skipped, b.skipped) && sameDoc(remote.doc, b.desired), 'uncertain')
+    check(eq(remote.skipped, b.skipped) && sameDoc(remote.doc, printed), 'uncertain')
     let committed, verifiedLayout
     if (b.localOps.length || job.kind === 'pull') {
       if (!b.localDone) {
@@ -456,13 +476,14 @@ export async function execute(job, io) {
     const known = {}
     for (const [index, block] of committed.blocks.entries()) {
       const row = final.blocks.find((r) => r.remoteId === b.ids[block.id])
-      check(row && rowMatches(row, block, row.attachments), 'unmatched')
+      check(row && rowMatches(row, printed.blocks[index], row.attachments), 'unmatched')
       row.attachments.forEach((id, i) => {
         known[id] = { hash: block.media[i], name: block.files[i] }
       })
     }
     const common = {
       doc: committed,
+      ...(b.print ? { print: b.print } : {}),
       ids: b.ids,
       files: known,
       partial: Boolean(b.skipped.length),

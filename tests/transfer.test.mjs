@@ -366,3 +366,50 @@ test('Адаптер HSE получает только блоки, без обл
   assert.equal(f.data.appearance, undefined)
   assert.equal(f.data.rows.length, 6)
 })
+
+test('Типографика сохраняет файлы автора и не создаёт лишних изменений при сверке', async () => {
+  const f = await fixture()
+  const title = '"Книга" - в дороге'
+  const source = 'Блок - "В <em>городе</em>"'
+  f.local.meta.title = title
+  f.local.blocks[1] = { id: 'b1', type: 'text', format: 'html', text: source, anchor: 'В городе' }
+  f.local.blocks[0].caption = 'Афиша 2025-2026'
+  const options = { editor: f.editor, local: f.local, kind: 'push', typography: true }
+  const push = await planTransfer(options)
+  const before = structuredClone(f.local)
+  const common = await execute(push.job, f.io)
+  assert.deepEqual(before, f.local)
+  assert.equal(f.data.project.title[0].name, '«Книга»\u00a0— в\u00a0дороге')
+  assert.equal(f.data.rows[1].text, 'Блок\u00a0— «В\u00a0<em>городе</em>»')
+  assert.equal(f.data.rows[1].anchorText, 'В\u00a0городе')
+  assert.equal(f.data.rows[0].caption, 'Афиша 2025–2026')
+  const sync = { ...options, kind: 'sync', common }
+  const same = await planTransfer(sync)
+  assert.equal(same.reason, 'same')
+  f.data.rows[4].text = 'Правка с сайта'
+  f.local.blocks[0].caption = '"Афиша" - в пути'
+  const next = await planTransfer(sync)
+  assert.deepEqual(next.job.body.remoteOps, [{ action: 'replace', id: 'b0' }])
+  const last = await execute(next.job, f.io)
+  assert.equal(f.local.blocks[4].text, 'Правка с сайта')
+  assert.equal(f.local.blocks[0].caption, '"Афиша" - в пути')
+  assert.equal(f.local.blocks[1].text, source)
+  assert.equal(f.local.meta.title, title)
+  assert.equal(f.data.rows[0].caption, '«Афиша»\u00a0— в\u00a0пути')
+  assert.equal((await planTransfer({ ...sync, local: f.local, common: last })).reason, 'same')
+})
+test('Переименование в модели учитывает кавычки, принятые изменения остаются дословными', async () => {
+  const f = await fixture()
+  const common = await execute(f.initial.job, f.io)
+  f.local.meta.title = 'Мой проект - "Афиша"'
+  const request = { editor: f.editor, local: f.local, kind: 'sync', typography: true, common }
+  const sync = await planTransfer(request)
+  const latest = await execute(sync.job, f.io)
+  assert.equal(f.data.project.title[0].name, 'Мой проект\u00a0— «Афиша»')
+  assert.equal((await planTransfer({ ...request, common: latest })).reason, 'same')
+  f.data.project.title[0].name = 'Чужой вариант - "Дом"'
+  const incoming = await planTransfer({ ...request, common: latest })
+  const verified = await execute(incoming.job, f.io)
+  assert.equal(f.local.meta.title, 'Чужой вариант - "Дом"')
+  assert.equal((await planTransfer({ ...request, local: f.local, common: verified })).reason, 'same')
+})

@@ -1,5 +1,7 @@
 import { api, transport } from './api.mjs'
 import { downloadCover, swatch } from './appearance.mjs'
+import { printVersion, typesetText } from './typesetter.mjs'
+import { typographyChoice, typographyDiff } from './typography-view.mjs'
 import { coverBytes, sameAppearance } from './model-appearance.mjs'
 import { inEditor } from './editor.mjs'
 import { boundSend } from './binding.mjs'
@@ -69,6 +71,7 @@ const initial = (kind, mode) => ({
   choices: {},
   thumbnails: new Map(),
   selected: null,
+  typography: true,
   doc: kind === 'pull' ? null : s.doc,
   editing: false,
 })
@@ -150,6 +153,7 @@ async function preparePlan() {
       kind: m.kind,
       common,
       choices: m.choices,
+      typography: m.typography,
     })
     if (
       m.plan &&
@@ -179,7 +183,7 @@ function switchMode(mode) {
   nav.render()
 }
 function chooseTab(m) {
-  const title = m.doc?.meta.title
+  const title = m.typography ? typesetText(m.doc?.meta.title) : m.doc?.meta.title
   const push = m.kind === 'push'
   dialog(
     push
@@ -189,7 +193,7 @@ function chooseTab(m) {
        ${
          push
            ? html`<p>${t('Войдите на hsedesign.ru и создайте пустой черновик с этим названием.', 'Sign in at hsedesign.ru and create an empty draft with this title.')}</p>
-         <strong class="draft-title">${title}</strong>
+         <strong class="draft-title" data-verbatim>${title}</strong>
          <p>${t('На вкладке черновика нажмите значок Pereplet в панели браузера. Затем проверьте список блоков.', 'Open the draft and click Pereplet in the browser toolbar. Then return here to review the transfer.')}</p>`
            : html`<p>${bindingHint()}</p>`
        }
@@ -334,7 +338,12 @@ function selection(m) {
                 m.library = v
                 nav.render()
               })
-            : nothing
+            : typographyChoice(m.typography, (value) => {
+                m.typography = value
+                m.plan = null
+                m.error = null
+                nav.render()
+              })
         }
       </div>
       ${m.error ? notice(m.error, 'warn') : nothing}
@@ -474,10 +483,11 @@ function review(m) {
           : nothing
       }
       <div class="stack">
-        <h3>${b.desired.title}</h3>
+        <h3 data-verbatim>${b.print?.title || b.desired.title}</h3>
         ${job.head ? html`<span class="muted">Git <code>${job.head.slice(0, 8)}</code></span>` : nothing}
         ${m.kind === 'pull' ? html`<p>${t('Новая папка', 'New folder')} <code>${s.caps.libraries.find((x) => x.id === m.library)?.path}</code></p>` : nothing}
       </div>
+      ${b.print ? typographyDiff(b.desired, printVersion(b), true) : nothing}
       <div class="metrics">
         <div><small>${resumable ? t('Осталось', 'Remaining') : t('Блоки', 'Blocks')}</small><strong>${resumable ? progress.total - progress.count : b.desired.blocks.length}</strong></div>
         ${

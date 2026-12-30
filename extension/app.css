@@ -243,6 +243,12 @@ dialog::backdrop {background:var(--scrim)}
 .text-tools .icon {--button:36px;border-color:transparent}
 .inline-link input {flex:1;min-width:0}
 .text-entry textarea {min-height:9em}
+.type-choice {display:flex;align-items:flex-start;gap:12px;cursor:pointer;line-height:1.35}
+.type-choice input[type=checkbox] {width:18px;height:18px;min-height:0;flex:none;margin:2px 0 0;accent-color:var(--green)}
+.type-changes {padding:0;margin:0;list-style:none;font-size:15px;line-height:1.44}
+.type-changes li {display:grid;gap:8px;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.type-changes li>div {white-space:pre-wrap;font-size:inherit}
+.type-changes u {text-decoration:underline 2px var(--green);text-underline-offset:.16em}
 .paths {overflow-wrap:anywhere;max-height:170px;overflow:auto;padding-left:24px;font-size:14px}
 .image-input {display:flex;align-items:center;gap:12px;position:relative;padding:12px;overflow:hidden;border-radius:var(--control)}
 .image-input span {flex:auto;overflow-wrap:anywhere}

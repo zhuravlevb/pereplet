@@ -3,7 +3,7 @@
 import { richParts, foreground } from './model.mjs'
 import { icon } from './icons.mjs'
 import css from './preview.css'
-import { typeset } from './typography.mjs'
+import { printBlock, typesetText } from './typesetter.mjs'
 
 function node(tag, text, cls) {
   const element = document.createElement(tag)
@@ -21,7 +21,11 @@ function richNode(text) {
       const tag = p.slice(1, -1).split(' ')[0]
       const child = node(tag)
       if (tag === 'span') {
-        const [name, value] = p.split('"')[1].replace(';', '').split(':').map((x) => x.trim())
+        const [name, value] = p
+          .split('"')[1]
+          .replace(';', '')
+          .split(':')
+          .map((x) => x.trim())
         if (name === 'font-weight') child.style.fontWeight = value
         else {
           child.style.backgroundColor = value
@@ -92,13 +96,14 @@ class Presentation extends HTMLElement {
     this.positions = new Map()
   }
   set data(options) {
-    const { doc, images, language = 'ru', onBlock, compact = false } = options
+    const { doc, images, language = 'ru', onBlock, compact = false, original = false } = options
     const en = language === 'en'
     const missing = en ? 'Missing image' : 'Нет изображения'
     if (
       this.last?.doc === doc &&
       this.last.images === images &&
       this.last.language === language &&
+      !!this.last.original === original &&
       !!this.last.onBlock === !!onBlock &&
       !!this.last.compact === compact
     )
@@ -111,10 +116,10 @@ class Presentation extends HTMLElement {
       const opening = node('header', undefined, 'opening')
       const cover = doc.cover ? pic(doc.cover) : node('div', en ? 'No cover' : 'Без обложки', 'blank-cover')
       if (cover.tagName === 'IMG') cover.alt = (en ? 'Cover for ' : 'Обложка «') + doc.title + (en ? '' : '»')
-      opening.append(cover, node('h1', doc.title))
+      opening.append(cover, node('h1', original ? doc.title : typesetText(doc.title)))
       paper.append(opening)
     }
-    doc.blocks.forEach((b, i) => {
+    doc.blocks.forEach((raw, i) => {
       const part = node('section')
       part.dataset.index = i
       if (onBlock) {
@@ -132,6 +137,7 @@ class Presentation extends HTMLElement {
         }
       }
       try {
+        const b = compact || original ? raw : printBlock(raw)
         if (b.type === 'heading') {
           const h = plainNode('h2', b.text, compact ? doc.other?.text : null)
           const color = /^#[\da-f]{6}$/i.test(b.color) ? b.color : '#151515'
@@ -172,7 +178,6 @@ class Presentation extends HTMLElement {
       }
       paper.append(part)
     })
-    typeset(paper)
     this.shadowRoot.replaceChildren(node('style', css), paper)
   }
   reveal(index) {

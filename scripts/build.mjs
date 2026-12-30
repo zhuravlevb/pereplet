@@ -19,7 +19,7 @@ const shapes = `archive-restore arrow-left arrow-left-right arrow-right bold boo
   download eye file-archive file-plus-2 files folder folder-down folder-input folder-open git-commit-horizontal
   git-compare globe hard-drive heading-3 highlighter history image image-up images info italic link-2 minus monitor moon panel-left-close
   palette panel-left-open pause pencil plus refresh-cw replace rotate-ccw scan search settings settings-2
-  square sun trash-2 triangle-alert unplug x`.split(/\s+/)
+  square sun trash-2 triangle-alert type unplug x`.split(/\s+/)
 const svg = (name) => read('node_modules/lucide-static/icons/' + name + '.svg')
 const icons = (names) => Object.fromEntries(names.map((name) => [name, svg(name)]))
 const sample = parse('examples/project.hse.json')
@@ -126,6 +126,7 @@ write(
   [
     'Pereplet ' + release.version,
     'HSE Design Agents · https://github.com/zhuravlevb/hsedesign-agents · a07ed8f',
+    'Typograf\n' + read('node_modules/typograf/LICENSE.md'),
     ...['lucide-static', '@fontsource-variable/inter', 'lit-html', 'fflate'].map(
       (pkg) => pkg + '\n' + read('node_modules/' + pkg + '/LICENSE'),
     ),

@@ -21,6 +21,8 @@ import { appearanceDiff, editAppearance } from './appearance.mjs'
 import { cardMenu } from './library.mjs'
 import { normalize } from './model.mjs'
 import { textField } from './text-field.mjs'
+import { reviewTypography, typographyLabel } from './typography-view.mjs'
+import { typesetText } from './typesetter.mjs'
 import { dragBlock, reorder } from './reorder.mjs'
 
 const filename = (names) => names?.join(', ')
@@ -83,8 +85,8 @@ export function saveChanges(doc) {
   )
 }
 
-export function preview(doc, images, onBlock = null, compact = false) {
-  return html`<pereplet-preview .data=${{ doc, images, language: language(), onBlock, compact }}></pereplet-preview>`
+export function preview(doc, images, onBlock = null, compact = false, original = false) {
+  return html`<pereplet-preview .data=${{ doc, images, language: language(), onBlock, compact, original }}></pereplet-preview>`
 }
 function reveal(i) {
   s.selected = i
@@ -332,7 +334,7 @@ function outline() {
       (b, i) => html`<div class="line ${s.selected === i ? 'selected' : ''}">
       ${s.offline ? nothing : handle(s.doc, i)}
       <button type="button" class="line-label" aria-current=${s.selected === i ? 'true' : 'false'} title=${b.anchor || b.text || blockLabel(b.type)} @click=${() => reveal(i)}>
-        <span>${indexLabel(i)}</span><span>${b.anchor || blockLabel(b.type)}</span></button>
+        <span>${indexLabel(i)}</span><span>${typesetText(b.anchor) || blockLabel(b.type)}</span></button>
       ${
         s.offline
           ? nothing
@@ -393,7 +395,7 @@ function viewSheet(doc, edit = false) {
   const { title, cover, background } = doc.meta
   const data = { title, cover, background, blocks: doc.blocks }
   return html`<div class="paper-scroll"><div class="sheet" style=${s.zoom ? 'width:' + s.zoom + '%;max-width:none' : ''}>
-    ${preview(data, s.images, edit ? (i) => editBlock(i) : null)}
+    ${preview(data, s.images, edit ? (i) => editBlock(i) : null, false, s.page === 'versions')}
     ${
       !data.blocks.length
         ? html`<div class="empty first-block">
@@ -535,7 +537,7 @@ export function projectView() {
     <div class="project-heading">
       <div class="row doc-label">
         ${ib('arrow-left', l('library'), nav.home, 'surface')}
-        <div><h1>${doc.meta.title}</h1>
+        <div><h1>${typesetText(doc.meta.title)}</h1>
           <div class="muted meta-pair" role="status"><span>${count(doc.blocks.length)}</span>
             ${
               s.offline
@@ -588,6 +590,7 @@ export function projectView() {
             ${
               !s.offline
                 ? html`<div class="row paper-tools">
+                ${ib('type', typographyLabel(), () => reviewTypography(openProject, saveChanges), '', !doc.validation.valid)}
                 <button type="button" class="appearance-open" title=${l('appearance')} aria-label=${l('appearance')} @click=${showAppearance}>
                 ${icon('palette')}<span>${l('appearance')}</span></button>
                 ${ib('folder-open', l('folder'), () => nav.path(doc))}
