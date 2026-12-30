@@ -1,4 +1,4 @@
-import { foreground, safeLink } from './model.mjs'
+import { safeLink } from './model.mjs'
 import { icon } from './icons.mjs'
 import { chart } from './chart.mjs'
 import { typesetText } from './typesetter.mjs'
@@ -18,10 +18,19 @@ function link(address, cls) {
     rel: 'noopener noreferrer',
   })
 }
+// Colored posts use the editor's brightness threshold. It differs from
+// the WCAG comparison the library uses for its controls.
+export function panelInk(color) {
+  const [r, g, b] = color
+    .slice(1)
+    .match(/../g)
+    .map((hex) => Number.parseInt(hex, 16))
+  return 0.299 * r + 0.587 * g + 0.114 * b > 186 ? '#151514' : '#fff'
+}
 function paint(el, b) {
   const color = /^#[\da-f]{6}$/i.test(b.color) ? b.color : '#000000'
   el.style.backgroundColor = color
-  el.style.color = foreground(color)
+  el.style.color = panelInk(color)
   return el
 }
 function track(name, url, en) {
@@ -72,7 +81,7 @@ function referenceList(b, en) {
     card: [en ? 'Card' : 'Карточка', 'rectangle-vertical'],
     questionnaire: [en ? 'Survey' : 'Опрос', 'list-checks'],
   }[b.type]
-  const list = node('div', undefined, 'references')
+  const list = node('div', undefined, 'references ' + b.type)
   for (const id of ids) {
     const ref =
       b.type === 'projects'
@@ -100,10 +109,17 @@ function socials(b, en) {
   }
   for (const item of b.links) {
     const external = link(item.url)
-    external.append(
-      node('span', item.text || known[item.network] || new URL(item.url).hostname),
-      icon('arrow-up-right'),
-    )
+    const text = item.text || known[item.network] || new URL(item.url).hostname
+    external.title = text
+    external.setAttribute('aria-label', text)
+    if (item.network === 'other') external.append(node('span', text))
+    else {
+      external.className = 'network'
+      const shape = { telegram: 'send', max: 'message-circle', youtube: 'play', tiktok: 'music-2' }[
+        item.network
+      ]
+      external.append(shape ? icon(shape) : node('span', item.network === 'vk' ? 'VK' : 'P'))
+    }
     list.append(external)
   }
   block.append(list)
@@ -133,6 +149,7 @@ function mesh(b, en, pic, images, lifetime) {
     playing.abort()
     playing = null
     stage.replaceWith(preview)
+    box.classList.remove('playing')
     btn.replaceChildren(icon('rotate-3d'), node('span', en ? 'View in 3D' : 'Открыть в 3D'))
     status.textContent = name
   }
@@ -145,6 +162,7 @@ function mesh(b, en, pic, images, lifetime) {
     const request = new AbortController()
     playing = request
     status.textContent = en ? 'Opening model…' : 'Открываю модель…'
+    box.classList.add('playing')
     preview.replaceWith(stage)
     btn.replaceChildren(icon('x'), node('span', en ? 'Close 3D' : 'Закрыть 3D'))
     try {
@@ -176,7 +194,14 @@ export function extended(b, { en, pic, images, lifetime }) {
   if (b.type === 'quote') {
     const block = paint(node('blockquote'), b)
     const [left, right] = { type1: ['“', '”'], type2: ['«', '»'] }[b.marks] || ['', '']
-    const words = node('p', left + b.text + right)
+    const words = node('p')
+    if (b.text.length < 80) block.classList.add('short')
+    if (left) {
+      block.classList.add('marked', b.marks)
+      words.append(node('span', left, 'quote-open'))
+    }
+    words.append(document.createTextNode(b.text))
+    if (right) words.append(node('span', right, 'quote-close'))
     const by = node('footer')
     by.append(node('strong', b.author))
     if (b.url) {
@@ -201,14 +226,25 @@ export function extended(b, { en, pic, images, lifetime }) {
     return ref
   }
   if (b.type === 'dual_greeting') {
-    const ref = link(b.url, 'illustrated ' + (b.layout === 'compact' && b.files?.length ? 'aside' : ''))
+    const ref = link(b.url, 'illustrated ' + (b.layout !== 'compact' && b.files?.length ? 'wide' : 'aside'))
     const text = node('div')
-    if (b.files?.length) ref.append(pic(b.files[0]))
-    text.append(node('h3', b.text))
+    if (b.files?.length) {
+      const picture = pic(b.files[0])
+      if (ref.classList.contains('wide'))
+        picture.addEventListener(
+          'load',
+          () => {
+            if (picture.naturalWidth <= 1200) ref.classList.replace('wide', 'aside')
+          },
+          { once: true },
+        )
+      ref.append(picture)
+    }
+    const label = node('h3', b.text)
+    label.append(document.createTextNode('\u00a0'), icon('arrow-up-right'))
+    text.append(label)
     if (b.caption) text.append(node('p', b.caption))
-    const site = node('small', new URL(b.url).hostname)
-    site.append(icon('arrow-up-right'))
-    text.append(site)
+    ref.title = new URL(b.url).hostname
     ref.append(text)
     return ref
   }

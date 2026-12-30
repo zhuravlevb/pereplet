@@ -108,6 +108,10 @@ def scenario(page, service, settings):
         size(1440, 1260)
         check_opening(page)
         shot("35-opening-dark")
+        btn("Вид на телефоне").click()
+        expect(sheet.locator("article")).to_have_attribute("data-layout", "phone")
+        shot("47-phone-view")
+        btn("Вид на компьютере").click()
         size(390, 844)
         check_opening(page)
         size(1440, 960)
@@ -151,6 +155,21 @@ def scenario(page, service, settings):
         assert after["validation"]["uploads"] == before["validation"]["uploads"] == 6
         assert service.file(*project, poster.name, optimized=False)[0] == poster.read_bytes()
         assert service.file(*project, "pole-cover-2.jpg", optimized=False)[0] == drawing
+        assert len(service.versions(*project)) == 2
+        # A mobile page is white. This is purely a reader preference, not
+        # a change to the author's saved background or a new revision.
+        btn("Вид на телефоне").click()
+        expect(sheet.locator("article")).to_have_css("background-color", "rgb(255, 255, 255)")
+        expect(sheet.locator("h1")).to_have_css("color", "rgb(21, 21, 20)")
+        assert abs(sheet.bounding_box()["width"] - 390) < 1
+        btn("Вид на компьютере").click()
+        expect(sheet.locator("article")).to_have_css("background-color", "rgb(21, 52, 40)")
+        size(390, 844)
+        expect(sheet.locator("article")).to_have_css("background-color", "rgb(255, 255, 255)")
+        size(1440, 960)
+        expect(sheet.locator("article")).to_have_css("background-color", "rgb(21, 52, 40)")
+        assert service.get(*project)["head"] == after["head"]
+        assert service.get(*project)["meta"]["background"] == "#153428"
         assert len(service.versions(*project)) == 2
         btn("Перенос").click()
         expect(page.locator(".manual-appearance")).to_contain_text("#153428")

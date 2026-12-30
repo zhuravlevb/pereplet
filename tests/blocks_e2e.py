@@ -1,5 +1,6 @@
 """Look at a full offline presentation in the actual packaged MV3 extension."""
 
+import base64
 import os
 
 from asset_samples import example
@@ -49,13 +50,54 @@ def scenario(page, service, settings):
         expect(sheet.locator("iframe, object, embed")).to_have_count(0)
         expect(sheet.locator(".missing")).to_have_count(0)
         assert "«" in sheet.locator("blockquote p").text_content()
-        for width in [375, 480, 768, 1024, 1440]:
-            page.set_viewport_size({"width": width, "height": 920})
+        for width, height, layout, body, lead, short in (
+            (375, 812, "phone", 16, 22, 22),
+            (480, 920, "phone", 16, 22, 22),
+            (743, 980, "phone", 16, 22, 22),
+            (744, 980, "tablet", 16, 29, 28),
+            (940, 1100, "tablet", 16, 29, 28),
+            (1024, 900, "small", 16, 29, 28),
+            (1199, 1000, "small", 16, 29, 28),
+            (1200, 1000, "laptop", 16, 29, 52),
+            (1920, 1080, "desktop", 20, 42, 84),
+            (1920, 920, "laptop", 16, 29, 52),
+            (1440, 920, "laptop", 16, 29, 52),
+        ):
+            page.set_viewport_size({"width": width, "height": height})
+            expect(sheet.locator("article")).to_have_attribute("data-layout", layout)
             page.evaluate("document.fonts.ready")
+            expect(sheet.locator(".rich")).to_have_css("font-size", f"{body}px")
+            expect(sheet.locator("h2")).to_have_css("font-size", f"{lead}px")
+            expect(sheet.locator("blockquote p")).to_have_css("font-size", f"{short}px")
+            expect(sheet.locator("blockquote footer")).to_have_css("font-style", "italic")
+            expect(sheet.locator("section").nth(1)).to_have_css(
+                "margin-top", "16px" if layout == "phone" else "24px"
+            )
+            expect(sheet.locator(".pair")).to_have_css(
+                "flex-direction", "column" if layout == "phone" else "row"
+            )
+            expect(sheet.locator(".rich")).to_have_css("grid-column-start", "1" if width <= 940 else "2")
             geometry()
             if width == 375:
+                sheet.locator(".dots button").last.click()
+                expect(sheet.locator(".frame span")).to_have_text("2/2")
+                sheet.locator(".dots button").last.press("ArrowRight")
+                expect(sheet.locator(".frame span")).to_have_text("1/2")
+                sheet.locator(".slides").evaluate("""el=>{
+                    for (const [type,x] of [['touchstart',300],['touchend',70]]) {
+                        const t=new Touch({identifier:1,target:el,clientX:x,clientY:100})
+                        el.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,
+                            touches:type==='touchstart'?[t]:[],changedTouches:[t]}))
+                    }
+                }""")
+                expect(sheet.locator(".frame span")).to_have_text("2/2")
+                sheet.locator(".dots button").first.click()
+                expect(page.locator("dialog[open]")).to_have_count(0)
                 show(".track")
                 shot("42-tracks-narrow")
+        print(
+            "verified site metrics at 11 window sizes, including 920px height and mobile swipe", flush=True
+        )
         show("blockquote")
         shot("43-quote")
         audio = sheet.locator("audio")
@@ -80,10 +122,6 @@ def scenario(page, service, settings):
         sheet.locator(".mesh-tools button").click()
         view = sheet.locator(".mesh-stage canvas,.mesh-stage svg")
         view.first.wait_for()
-        focus = view.first.evaluate(
-            "el=>[document.activeElement?.tagName,el.getRootNode().activeElement?.tagName,el.matches(':focus'),document.hasFocus()]"
-        )
-        print("focus", focus, flush=True)
         assert view.first.evaluate("el=>el.getRootNode().activeElement===el")
         assert page.locator("dialog[open]").count() == 0
         frame = view.first.screenshot()
@@ -96,6 +134,44 @@ def scenario(page, service, settings):
         sheet.locator(".mesh-tools button").click()
         expect(view).to_have_count(0)
         assert page.locator("dialog[open]").count() == 0
+        # Test literal source lengths, alternative block styles and a portrait
+        # next to a landscape without saving generated variants in the project.
+        sheet.evaluate(
+            """async (host,fbx)=>{
+          const {doc,images}=host.last, [text,medium,title,quote,image,pair]=doc.blocks
+          const data=doc.blocks[10], illustrated=doc.blocks[14]
+          const url=URL.createObjectURL(new Blob([Uint8Array.fromBase64(fbx)]))
+          const blocks=[
+            ...[79,80].map(n=>({...quote,text:'Ж'.repeat(n),marks:'type1'})),
+            {...pair,files:['book.jpg','field.png']},
+            {...illustrated,layout:'wide'},
+            ...['line','bar','scatter','pie','donut'].map((chart_type,i)=>({...data,chart_type,
+              legend:['left','top','right','bottom','top'][i],
+              columns:data.columns.slice(0,2),rows:data.rows.map(row=>row.slice(0,2))})),
+            {type:'model',files:['Сгиб.fbx']}
+          ]
+          host.data={doc:{...doc,blocks},images:new Map([...images,['Сгиб.fbx',url]])}
+          await Promise.all([...host.shadowRoot.querySelectorAll('img')].map(img=>img.decode()))
+        }""",
+            base64.b64encode(assets["Сгиб.fbx"]).decode(),
+        )
+        expect(sheet.locator("blockquote p").first).to_have_css("font-size", "52px")
+        expect(sheet.locator("blockquote p").last).to_have_css("font-size", "42px")
+        images = sheet.locator(".pair img")
+        a, b = [images.nth(i).bounding_box() for i in [0, 1]]
+        assert abs(a["height"] - b["height"]) < 1 and a["width"] < b["width"]
+        expect(sheet.locator("figure .plot")).to_have_count(5)
+        expect(sheet.locator(".diagram .ring")).to_have_count(2)
+        expect(sheet.locator(".diagram path")).to_have_count(1)
+        expect(sheet.locator(".diagram rect")).to_have_count(3)
+        geometry()
+        show(".mesh-tools")
+        sheet.locator(".mesh-tools button").click()
+        view.first.wait_for()
+        assert view.first.evaluate("el=>el.getRootNode().activeElement===el")
+        sheet.locator(".mesh-tools button").click()
+        expect(view).to_have_count(0)
+        print("verified 79/80-letter quotes, unequal images, five charts and FBX", flush=True)
         assert not [
             r
             for r in requests

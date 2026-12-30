@@ -293,7 +293,7 @@ function appearanceHelp(m) {
         ${btn('copy', t('Скопировать цвет', 'Copy color'), () => clipboard(background), 'flat')}
         <span class="row">${swatch(background)}<code>${background.toUpperCase()}</code></span>
       </div>
-      <small>${t('На телефоне HSE Design может сбросить выбранный цвет.', 'HSE Design may reset a custom color on mobile.')}</small>`
+      <small>${t('На телефоне фон страницы белый. Выбранный цвет виден на компьютере.', 'The page is white on phones. Your chosen color appears on desktop.')}</small>`
         : nothing
     }
   </div>`

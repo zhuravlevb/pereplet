@@ -46,10 +46,8 @@ function series(b, values, colors, en) {
   const floor = Math.min(0, ...values.flat()),
     ceil = Math.max(0, ...values.flat()) || (floor === 0 ? 1 : 0)
   const ticks = Array.from({ length: 5 }, (_, i) => floor + ((ceil - floor) * i) / 4)
-  const tickLabel = (n) =>
-    num.format(Math.abs(n) > 1e6 || (n !== 0 && Math.abs(n) < 0.001) ? n.toExponential(1) : n)
   const labels = ticks.map((n) =>
-    Math.abs(n) > 1e6 || (n !== 0 && Math.abs(n) < 0.001) ? n.toExponential(1) : tickLabel(n),
+    Math.abs(n) > 1e6 || (n !== 0 && Math.abs(n) < 0.001) ? n.toExponential(1) : num.format(n),
   )
   const left = 18 + Math.max(...labels.map((s) => s.length)) * 13,
     right = width - 24

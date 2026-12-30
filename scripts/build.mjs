@@ -15,7 +15,7 @@ const release = parse('package.json')
 const manifest = parse('extension/manifest.json')
 if (manifest.version !== release.version) throw Error('Manifest version mismatch')
 const previewShapes =
-  'arrow-left arrow-right arrow-up-right audio-lines box circle-play headphones list-checks panels-top-left rectangle-vertical rotate-3d shopping-bag x'.split(
+  'arrow-left arrow-right arrow-up-right audio-lines box circle-play headphones list-checks panels-top-left rectangle-vertical rotate-3d shopping-bag message-circle send music-2 play x'.split(
     ' ',
   )
 const shapes = `archive-restore arrow-left arrow-left-right arrow-right bold book-open check chevron-down
@@ -23,7 +23,7 @@ const shapes = `archive-restore arrow-left arrow-left-right arrow-right bold boo
   download eye file-archive file-plus-2 files folder folder-down folder-input folder-open git-commit-horizontal
   git-compare globe hard-drive heading-3 highlighter history image image-up images info italic link-2 minus monitor moon panel-left-close
   palette panel-left-open pause pencil plus refresh-cw replace rotate-ccw scan search settings settings-2
-  square sun trash-2 triangle-alert type unplug x`.split(/\s+/)
+  smartphone square sun trash-2 triangle-alert type unplug x`.split(/\s+/)
 const svg = (name) => read('node_modules/lucide-static/icons/' + name + '.svg')
 const icons = (names) => Object.fromEntries(names.map((name) => [name, svg(name)]))
 const sample = parse('examples/project.hse.json')

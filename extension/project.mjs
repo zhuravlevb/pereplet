@@ -46,6 +46,7 @@ export async function openProject(ref, scrollTo = 0) {
     selected: scrollTo,
     offline: false,
     zoom: 0,
+    phone: false,
     transfer: null,
     outline: innerWidth >= 810,
   })
@@ -85,8 +86,8 @@ export function saveChanges(doc) {
   )
 }
 
-export function preview(doc, images, onBlock = null, compact = false, original = false) {
-  return html`<pereplet-preview .data=${{ doc, images, language: language(), onBlock, compact, original }}></pereplet-preview>`
+export function preview(doc, images, onBlock = null, compact = false, original = false, phone = false) {
+  return html`<pereplet-preview .data=${{ doc, images, language: language(), onBlock, compact, original, phone }}></pereplet-preview>`
 }
 function reveal(i) {
   s.selected = i
@@ -394,8 +395,14 @@ function zoomControls() {
 function viewSheet(doc, edit = false) {
   const { title, cover, background } = doc.meta
   const data = { title, cover, background, blocks: doc.blocks }
-  return html`<div class="paper-scroll"><div class="sheet" style=${s.zoom ? 'width:' + s.zoom + '%;max-width:none' : ''}>
-    ${preview(data, s.images, edit ? (i) => editBlock(i) : null, false, s.page === 'versions')}
+  const phone = !!s.phone && s.page === 'preview'
+  const size = phone
+    ? 'max-width:' + 3.9 * (s.zoom || 100) + 'px'
+    : s.zoom
+      ? 'width:' + s.zoom + '%;max-width:none'
+      : ''
+  return html`<div class="paper-scroll"><div class="sheet" style=${size}>
+    ${preview(data, s.images, edit ? (i) => editBlock(i) : null, false, s.page === 'versions', phone)}
     ${
       !data.blocks.length
         ? html`<div class="empty first-block">
@@ -582,10 +589,22 @@ export function projectView() {
         ${s.outline ? outline() : nothing}
         <div class="canvas">
           <div class="row viewbar">
+            <div class="row view-switch">
             ${ib(s.outline ? 'panel-left-close' : 'panel-left-open', t('Структура', 'Outline'), () => {
               s.outline = !s.outline
               nav.render()
             })}
+            ${ib(
+              s.phone ? 'monitor' : 'smartphone',
+              s.phone ? t('Вид на компьютере', 'Desktop view') : t('Вид на телефоне', 'Mobile view'),
+              () => {
+                s.phone = !s.phone
+                s.zoom = 0
+                nav.render()
+              },
+              'phone-switch' + (s.phone ? ' current' : ''),
+            )}
+            </div>
             ${zoomControls()}
             ${
               !s.offline

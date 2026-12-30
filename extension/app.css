@@ -321,6 +321,10 @@ button.transfer-now {min-height:52px;font-weight:500;font-size:17px;gap:12px;pad
 .viewbar h2 {padding-left:12px}
 .viewbar button:not(.icon) {font-size:14px;padding-block:8px}
 .zoom {gap:0;--icon:17px}
+.view-switch {gap:4px}
+@media(max-width:743px) {
+  .phone-switch {display:none}
+}
 .paper-tools {gap:4px;justify-self:end}
 @media(min-width:601px) {
   .viewbar:has(>.zoom) {display:grid;grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr)}

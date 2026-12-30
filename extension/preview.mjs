@@ -4,7 +4,7 @@ import { richParts, foreground } from './model.mjs'
 import { icon } from './icons.mjs'
 import css from './preview.css'
 import { printBlock, typesetText } from './typesetter.mjs'
-import { extended } from './rich-blocks.mjs'
+import { extended, panelInk } from './rich-blocks.mjs'
 
 function node(tag, text, cls) {
   const element = document.createElement(tag)
@@ -30,7 +30,6 @@ function richNode(text) {
         if (name === 'font-weight') child.style.fontWeight = value
         else {
           child.style.backgroundColor = value
-          child.style.color = foreground(value)
         }
       } else if (tag === 'a') {
         child.href = p.split('"')[1]
@@ -63,6 +62,45 @@ function setPaper(paper, color) {
   paper.style.setProperty('--work-caption', ink)
   paper.style.setProperty('--work-outline', ink)
   paper.style.setProperty('--work-focus', ink)
+}
+// Fit the site's logical 1152/888 px layout to the available canvas. The
+// editor sidebar should not change line breaks when it opens or closes.
+function fitPage(host, paper, phone, compact, signal) {
+  const fit = () => {
+    const width = host.clientWidth
+    if (!width) return
+    const viewport = phone ? 390 : compact ? width : innerWidth
+    const large = viewport > 1440 && innerHeight > 920
+    const layout =
+      viewport <= 743
+        ? 'phone'
+        : viewport <= 940
+          ? 'tablet'
+          : viewport < 1200
+            ? 'small'
+            : large
+              ? 'desktop'
+              : 'laptop'
+    const ideal = large ? 1152 : Math.min(888, viewport - 20)
+    const scale = compact || layout === 'phone' || layout === 'tablet' ? 1 : (width * 0.9844) / ideal
+    paper.dataset.layout = layout
+    paper.style.setProperty('--view-scale', Math.max(0.25, scale))
+  }
+  const observer = new ResizeObserver(fit)
+  observer.observe(host)
+  window.addEventListener('resize', fit, { signal })
+  signal.addEventListener('abort', () => observer.disconnect(), { once: true })
+  fit()
+}
+function pairImages(row) {
+  const update = () => {
+    const imgs = [...row.querySelectorAll('img')]
+    if (imgs.length !== 2 || imgs.some((img) => !img.naturalHeight)) return
+    // At equal height, each image takes a share proportional to its aspect ratio.
+    for (const img of imgs) img.style.flexGrow = img.naturalWidth / img.naturalHeight
+  }
+  for (const img of row.querySelectorAll('img')) img.addEventListener('load', update, { once: true })
+  update()
 }
 function arrow(title, shape, onClick) {
   const button = node('button')
@@ -97,7 +135,15 @@ class Presentation extends HTMLElement {
     this.positions = new Map()
   }
   set data(options) {
-    const { doc, images, language = 'ru', onBlock, compact = false, original = false } = options
+    const {
+      doc,
+      images,
+      language = 'ru',
+      onBlock,
+      compact = false,
+      original = false,
+      phone = false,
+    } = options
     const en = language === 'en'
     const missing = en ? 'Missing image' : 'Нет изображения'
     if (
@@ -105,6 +151,7 @@ class Presentation extends HTMLElement {
       this.last.images === images &&
       this.last.language === language &&
       !!this.last.original === original &&
+      !!this.last.phone === phone &&
       !!this.last.onBlock === !!onBlock &&
       !!this.last.compact === compact
     )
@@ -125,6 +172,7 @@ class Presentation extends HTMLElement {
     doc.blocks.forEach((raw, i) => {
       const part = node('section')
       part.dataset.index = i
+      part.dataset.kind = raw.type
       if (onBlock) {
         part.tabIndex = 0
         part.role = 'button'
@@ -132,6 +180,10 @@ class Presentation extends HTMLElement {
         part.onclick = (e) => {
           // A player can replace its icon during the click. Use the original
           // event path so this never turns into a second click on the section.
+          if (part.dataset.swiped) {
+            delete part.dataset.swiped
+            return
+          }
           if (
             !e.composedPath().some((node) => node.matches?.('button, a, audio, video, details, .mesh-stage'))
           )
@@ -150,22 +202,25 @@ class Presentation extends HTMLElement {
           const h = plainNode('h2', b.text, compact ? doc.other?.text : null)
           const color = /^#[\da-f]{6}$/i.test(b.color) ? b.color : '#151515'
           h.style.backgroundColor = color
-          h.style.color = foreground(color)
+          h.style.color = panelInk(color)
           part.append(h)
         } else if (b.type === 'text') {
           part.append(
             b.format === 'html' ? richNode(b.text) : plainNode('p', b.text, compact ? doc.other?.text : null),
           )
         } else if (b.type === 'slider' && b.files?.length) {
-          const view = node('div'),
+          const view = node('div', undefined, 'slides'),
             ctl = node('div', undefined, 'frame'),
-            pos = node('span')
+            pos = node('span'),
+            dots = node('div', undefined, 'dots')
           let j = this.positions.get(b.id || i) || 0
           const slide = (step) => {
             j = (j + step + b.files.length) % b.files.length
             this.positions.set(b.id || i, j)
             view.replaceChildren(pic(b.files[j]))
-            pos.textContent = j + 1 + ' / ' + b.files.length
+            pos.textContent = j + 1 + '/' + b.files.length
+            for (const [k, dot] of [...dots.children].entries())
+              dot.setAttribute('aria-current', k === j ? 'true' : 'false')
           }
           pos.setAttribute('aria-live', 'polite')
           ctl.append(
@@ -173,11 +228,51 @@ class Presentation extends HTMLElement {
             pos,
             arrow(en ? 'Next image' : 'Следующий кадр', 'arrow-right', () => slide(1)),
           )
+          for (const [k, name] of b.files.entries()) {
+            const dot = node('button')
+            dot.type = 'button'
+            dot.title = name
+            dot.setAttribute('aria-label', (en ? 'Slide ' : 'Кадр ') + (k + 1))
+            dot.onclick = () => slide(k - j)
+            dots.append(dot)
+          }
+          let start
+          part.addEventListener(
+            'touchstart',
+            (e) => {
+              start = e.touches.length === 1 ? e.touches[0] : null
+            },
+            { passive: true },
+          )
+          part.addEventListener(
+            'touchend',
+            (e) => {
+              const end = e.changedTouches[0]
+              if (!start || !end || e.touches.length) return
+              const dx = end.clientX - start.clientX
+              if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(end.clientY - start.clientY) * 1.5) {
+                if (e.cancelable) e.preventDefault()
+                slide(dx < 0 ? 1 : -1)
+                part.dataset.swiped = 'true'
+                setTimeout(() => delete part.dataset.swiped, 350)
+              }
+              start = null
+            },
+            { passive: false },
+          )
+          part.addEventListener('keydown', (e) => {
+            if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return
+            e.preventDefault()
+            slide(e.key === 'ArrowRight' ? 1 : -1)
+          })
           slide(0)
-          part.append(view, ctl)
+          const player = node('div', undefined, 'gallery')
+          player.append(view, ctl)
+          part.append(player, dots)
         } else if (['image', 'pair'].includes(b.type) && b.files?.length) {
           const row = node('div', undefined, b.type)
           b.files.forEach((n) => row.append(pic(n)))
+          if (b.type === 'pair') pairImages(row)
           part.append(row)
         } else part.append(extended(b, { en, pic, images, lifetime: this.lifetime.signal }))
         if (b.caption && b.type !== 'dual_greeting')
@@ -188,6 +283,7 @@ class Presentation extends HTMLElement {
       paper.append(part)
     })
     this.shadowRoot.replaceChildren(node('style', css), paper)
+    fitPage(this, paper, phone, compact, this.lifetime.signal)
   }
   disconnectedCallback() {
     this.lifetime?.abort()

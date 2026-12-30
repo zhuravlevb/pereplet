@@ -144,6 +144,7 @@ export function editAppearance(doc, images, reopen) {
           <input name="background" id="paper-hex" .value=${background} maxlength="7" spellcheck="false" @input=${(e) => set(e.target.value)} aria-invalid=${!color.test(background)}>
           ${btn('rotate-ccw', t('Белый', 'White'), () => set(white), 'small')}
         </div>
+        <small>${t('На компьютере виден выбранный цвет. На телефоне страница всегда белая.', 'Desktop readers see your chosen color. The page is always white on phones.')}</small>
       </div>
       ${input(t('Название версии', 'Version name'), 'message', t('Оформление презентации', 'Presentation appearance'), 180)}`
     },
