@@ -89,13 +89,13 @@ def scenario(page, service, settings):
         shot("40-format-preview")
         rendered = rich.text_content()
         assert "в\u00a0два" in rendered and "«Поле»" in rendered and "слой\u00a0— синий" in rendered
-        btn("Типографика").click()
+        btn("Типограф").click()
         expect(modal.locator(".type-changes li").last).to_contain_text("«Поле»")
         assert modal.locator(".type-changes u").count() > 0
         shot("41-typography")
         btn("Отмена").click()
         assert service.get("works", project["project_id"])["head"] == doc["head"]
-        btn("Типографика").click()
+        btn("Типограф").click()
         save()
         modal.wait_for(state="hidden")
         edited = service.get("works", project["project_id"])
@@ -104,7 +104,7 @@ def scenario(page, service, settings):
         assert "слой\u00a0— <em>синий</em>" in edited["blocks"][-1]["text"]
         assert "https://example.org/print?x=3&y=b#notes" in edited["blocks"][-1]["text"]
         assert service.get("works", project["project_id"], doc["head"])["blocks"][-1]["text"] == raw
-        btn("Типографика").click()
+        btn("Типограф").click()
         expect(modal.get_by_text("Текст уже набран правильно.")).to_be_visible()
         btn("Готово").click()
         btn("Перенос").click()

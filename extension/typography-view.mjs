@@ -3,7 +3,7 @@ import { printDoc } from './typesetter.mjs'
 import { api } from './api.mjs'
 import { richParts } from './model.mjs'
 
-export const typographyLabel = () => t('Типографика', 'Typography')
+export const typographyLabel = () => t('Типограф', 'Typesetter')
 export function typographyChoice(value, toggle) {
   return html`<label class="type-choice">
     <input type="checkbox" .checked=${value} @change=${(e) => toggle(e.target.checked)}>
