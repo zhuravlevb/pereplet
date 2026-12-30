@@ -1,0 +1,348 @@
+import {api,transport} from './api.mjs'
+import {inEditor} from './editor.mjs'
+import {boundSend} from './binding.mjs'
+import {ModelEditor,ModelStore} from './simulator.mjs'
+import {execute,planTransfer,progressOf,uid} from './transfer.mjs'
+import {nativeBlock,readRemote} from './merge.mjs'
+import {bytes,date,count,blockLabel,explain} from './i18n.mjs'
+import {s,nav,html,nothing,btn,ib,icon,l,t,act,toast,dialog,options,notice,destination,chooseLibrary,back} from './ui.mjs'
+
+const store=new ModelStore()
+const keyOf=(mode,id)=>mode+':'+id
+const last=id=>'…'+id?.slice(-8)
+const jobTitle=job=>job.target.startsWith('model:')?l('model'):'HSE Design'
+const targetLabel=target=>target.startsWith('model:')?l('model')+' · '+last(target):'HSE Design · '+last(target)
+const modeLabel=mode=>mode==='model'?l('model'):'HSE Design'
+const versionOptions=()=>s.versions.map((v,i)=>[v.sha,(s.versions.length-i)+' · '+v.title+' · '+v.sha.slice(0,8)])
+const bindingHint=()=>t('Войдите на hsedesign.ru, откройте нужную работу и нажмите значок Pereplet в этой вкладке.',
+  'Sign in at hsedesign.ru, open the project and click the Pereplet icon on that tab.')
+const modelHint=()=>t('Тестовый редактор в этом браузере. Ничего не отправляется на сайт.',
+  'Test editor in this browser. Nothing is sent to the site.')
+function getEditor(mode,id){
+  if(mode==='model')return new ModelEditor(store,id)
+  if(!s.binding || s.binding.id!==id)throw Error('tab')
+  return {model:false,id,send:boundSend(chrome,s.binding,inEditor)}
+}
+const initial=(kind,mode)=>({kind,mode,library:chooseLibrary(),step:'select',choices:{},selected:null,
+  doc:kind==='pull'?null:s.doc,editing:false})
+
+export async function prepareTransfer(){
+  s.models=await store.list()
+  const link=s.links.find(v=>v.target===keyOf('hse',s.binding?.id))||s.links[0]
+  const mode=link?link.target.split(':')[0]:'hse'
+  s.transfer=initial(link&&!link.common.partial?'sync':'push',mode)
+  if(link)s.transfer.selected=link.target.split(':')[1]
+  refreshChoice()
+}
+function refreshChoice(){
+  const m=s.transfer
+  m.choices={}
+  m.plan=null
+  m.error=null
+  m.stop=false
+  m.step='select'
+  if(m.kind==='push' && m.mode==='model')m.selected=uid()
+  else if(m.mode==='hse')m.selected=s.binding?.id
+  else if(m.kind==='pull')m.selected=s.models.some(item=>item.id===m.selected)?m.selected:s.models[0]?.id
+  else m.selected=s.links.find(item=>item.target.startsWith('model:')&&!item.common.partial)?.target.split(':')[1]
+}
+export function pull(mode='hse',id=null){
+  return act(async()=>{
+    s.models=await store.list()
+    s.view='move'
+    s.transfer=initial('pull',mode)
+    s.transfer.selected=id
+    refreshChoice()
+    window.scrollTo(0,0)
+  })
+}
+async function preparePlan(){
+  const m=s.transfer
+  m.error=null
+  try{
+    m.editor=getEditor(m.mode,m.selected)
+    const common=m.kind==='sync'?s.links.find(item=>item.target===keyOf(m.mode,m.selected))?.common:null
+    m.plan=await planTransfer({editor:m.editor,local:m.doc,library:m.library,kind:m.kind,common,choices:m.choices})
+    m.step='review'
+  }catch(e){m.error=explain(e)}
+}
+function switchMode(mode){
+  const m=s.transfer
+  m.mode=mode
+  if(m.kind!=='pull'){
+    m.kind=s.links.some(link=>link.target.startsWith(mode+':')&&!link.common.partial)?'sync':'push'
+    m.doc=s.doc
+  }
+  refreshChoice()
+  nav.render()
+}
+function selection(m){
+  const linked=s.links.filter(link=>link.target.startsWith(m.mode+':')&&!link.common.partial)
+  const model=m.mode==='model'
+  const canStart=m.selected && (m.kind==='pull'?m.library:m.doc.validation.valid && !m.doc.changed.length)
+  return html`<div class="transfer-grid">
+    <article class="transfer-main surface-pane">
+      <div>
+        <div class="overline">${t('Направление','Direction')}</div>
+        <h2>${m.kind==='pull'?modeLabel(m.mode):'Pereplet'} ${icon(m.kind==='sync'?'arrow-left-right':'arrow-right')}
+          ${m.kind==='pull'?'Pereplet':modeLabel(m.mode)}</h2>
+      </div>
+      <div class="fields">
+        <div class="segmented">
+         ${['hse','model'].map(mode=>html`<button aria-pressed=${m.mode===mode} type="button" class=${m.mode===mode?'selected':''}
+              @click=${()=>switchMode(mode)}>${modeLabel(mode)}</button>`)}
+        </div>
+        ${m.kind!=='pull'&&linked.length?options([['sync',l('sync')],['push',t('Новый черновик','New draft')]],
+            m.kind,v=>{m.kind=v;m.doc=s.doc;refreshChoice();nav.render()},t('Действие','Action'),'wide'):nothing}
+        ${m.kind==='push'?html`<div class="field"><span>${t('Версия для переноса','Version to transfer')}</span>
+          ${options(versionOptions(),m.doc.version||s.doc.head,v=>act(async()=>{m.doc=v===s.doc.head?s.doc:await api.open(s.doc,v);refreshChoice()}),l('versions'),'wide')}</div>`:nothing}
+        ${model && m.kind!=='push'?html`<div class="field"><span>${l('draft')}</span>
+          ${options(s.models.filter(d=>m.kind!=='sync'||linked.some(item=>item.target===keyOf('model',d.id)))
+            .map(d=>[d.id,d.title+' · '+last(d.id)]),m.selected,id=>{m.selected=id;nav.render()},l('draft'),'wide')}</div>`:nothing}
+        ${m.kind==='pull'?destination(m.library,v=>{m.library=v;nav.render()}):nothing}
+      </div>
+      ${m.error?notice(m.error,'warn'):nothing}
+      <div class="row wrap">
+        ${btn('scan',t('Проверить перед переносом','Check before transfer'),()=>act(preparePlan),'primary',!canStart)}
+        ${m.kind==='pull'?btn('arrow-left',l('library'),nav.home,'quiet'):nothing}
+      </div>
+    </article>
+    <aside class="fields">
+      <div class="surface-pane notes">
+        <span class="row">${icon(model?'monitor':'globe')}${modeLabel(m.mode)}</span>
+        ${model?html`<p>${modelHint()}</p>${!m.selected?notice(t('Сначала создайте черновик из презентации.','Create a draft from a presentation first.')):nothing}`:
+          html`<p>${s.binding?t('Выбрана вкладка ','Selected tab ')+last(s.binding.id):bindingHint()}</p>
+          ${m.kind==='push'?notice(t('Автосоздание на сайте не подтверждено. Вручную создайте пустой черновик с таким же названием. Откройте его и нажмите значок Pereplet.',
+            'Automatic creation is unverified. Create a blank draft with the same title, open it and click Pereplet.')):nothing}`}
+        ${m.kind==='sync' && !model?html`<p>${t('Для записи доступны только новые блоки в конце черновика.',
+          'Only new blocks at the end of the draft can be written.')}</p>`:nothing}
+      </div>
+      ${m.doc?html`<div class="surface-pane notes">
+        <h3>${m.doc.meta.title}</h3>
+        <span class="muted">${count(m.doc.blocks.length)} · ${bytes(m.doc.validation.bytes)}</span>
+        ${m.doc.validation.issues.map(i=>notice((i.block!==undefined?(i.block+1)+' · ':'')+t(i.message,explain(i.code)),'warn'))}
+      </div>`:nothing}
+    </aside>
+  </div>`
+}
+const actionName=(m)=>m.kind==='sync'?t('Применить изменения','Apply changes'):
+    m.kind==='push'&&m.mode==='hse'?t('Добавить в пустой черновик','Add to empty draft'):l(m.kind)
+function details(ops,doc){
+  return html`<ul class="op-list">${ops.map(op=>{
+    const i=doc.blocks.findIndex(b=>b.id===op.id)
+    return html`<li>${l(op.action)}${i>=0?' · '+(i+1)+' · '+blockLabel(doc.blocks[i].type):op.action==='title'?' · '+op.title:''}</li>`
+  })}</ul>`
+}
+function optionContent(value,m){
+  if(value===null)return t('Удалён','Removed')
+  if(Array.isArray(value))return value.map(id=>m.plan.job.body.desired.blocks.findIndex(b=>b.id===id)+1).join(' → ')
+  if(typeof value==='object')return [value.anchor,value.text,value.caption,value.files?.join(', '),value.color].filter(Boolean).join('\n')
+  return value
+}
+function review(m){
+  const plan=m.plan
+  const {job,conflicts,reason}=plan
+  const b=job.body
+  const stats=m.doc?.validation
+  const resumable=m.step==='resume'
+  const destinationTitle=m.mode==='model'?l('model'):targetLabel(job.target)
+  const ready=plan.ready && !m.applying
+  return html`<div class="transfer-grid">
+    <article class="surface-pane fields review">
+      <div class="row">
+        <span>${resumable?t('Проверка перед продолжением','Check before resuming'):t('Проверьте перенос','Review transfer')}</span>
+        <span class="muted">${destinationTitle}</span>
+      </div>
+      <h2>${b.desired.title}</h2>
+      <div class="metrics">
+        <div><small>${t('Блоки','Blocks')}</small><strong>${b.desired.blocks.length}</strong></div>
+        <div><small>${t('Изображения','Images')}</small><strong>${b.desired.blocks.reduce((n,x)=>n+(x.files?.length||0),0)}</strong></div>
+        ${stats?html`<div><small>${t('Для отправки','Prepared')}</small><strong>${bytes(stats.bytes)}</strong></div>`:nothing}
+      </div>
+      <div class="stack">
+        ${job.head?html`<span class="muted">Git · ${job.head.slice(0,8)}</span>`:nothing}
+        ${stats?.uploads?html`<span class="muted">${t('Вес с учётом повторных загрузок','Including repeated uploads')}
+          · ${bytes(stats.original_bytes)} → ${bytes(stats.bytes)}</span>`:nothing}
+        ${m.kind==='pull'?html`<p>${t('Новая папка','New folder')} · ${s.caps.libraries.find(x=>x.id===m.library)?.path}</p>`:nothing}
+      </div>
+      ${conflicts.map(c=>html`<div class="fields conflict">
+        <h3>${c.kind==='block'?t('Текст или медиа','Text or media'):c.kind==='delete'?t('Один вариант удалён','One version was deleted'):l(c.kind)}</h3>
+        <div class="split">${['local','remote'].map(source=>html`
+          <button type="button" class="decision ${c.choice===source?'selected':''}"
+            @click=${()=>act(async()=>{m.choices[c.key]=source;await preparePlan()})}>
+            <strong>${l(source)} ${c.choice===source?icon('check'):nothing}</strong><span>${optionContent(c[source],m)}</span>
+          </button>`)}
+        </div></div>`)}
+      ${reason?notice(explain(reason),reason==='same'?'':'warn'):nothing}
+      ${m.error?notice(m.error,'warn'):nothing}
+      <div class="row wrap">
+        ${resumable?btn('arrow-left',l('journal'),journal,'quiet'):back(l('back'),()=>{refreshChoice();nav.render()})}
+        ${btn(m.kind==='pull'?'folder-down':m.kind==='sync'?'arrow-left-right':'file-plus-2',
+          resumable?l('resume'):actionName(m),e=>{if(e.isTrusted)void run(m)},'primary',!ready)}
+      </div>
+    </article>
+    <aside class="fields">
+      <div class="surface-pane notes">
+        <h3>${m.mode==='model'?l('model'):'HSE Design'}</h3>
+        <p>${m.mode==='model'?modelHint():t('Проверьте аккаунт и открытую работу. Запись касается только указанных блоков. Редактор не будет перезагружен автоматически.',
+          'Check your account and the open project. Only listed blocks will be written. The editor will not reload automatically.')}</p>
+        ${b.expected?html`<small>${last(job.target)} · ${b.expected.writable?t('Черновик доступен','Draft available'):t('Только чтение','Read only')}</small>`:nothing}
+        ${b.skipped.map(item=>notice(t('Пропуск','Skipped')+' · '+(item.index+1)+' · '+item.style+' · '+explain(item.reason),'warn'))}
+      </div>
+      ${[['local',b.localOps],['remote',b.remoteOps]].map(([side,ops])=>ops.length?html`<div class="surface-pane notes">
+        <h3>${l(side)} · ${ops.length}</h3>${details(ops,b.desired)}
+      </div>`:nothing)}
+    </aside>
+  </div>`
+}
+async function run(m){
+  if(s.running||!m.plan.ready)return
+  const {job}=m.plan
+  s.running=true;m.applying=true;m.step='run';m.error=null
+  m.event={phase:job.version?'resume':'start',...progressOf(job)}
+  nav.render()
+  try{
+    await navigator.locks.request('pereplet-'+job.target,{ifAvailable:true},async lock=>{
+      if(!lock)throw Error('busy')
+      const io=transport(m.editor,event=>{m.event=event;nav.render()},()=>m.stop)
+      await execute(job,io)
+    })
+  }catch(e){m.error=explain(e)}
+  finally{s.running=false;m.applying=false;nav.render()}
+}
+function progress(m){
+  const {job}=m.plan
+  const {phase,action,count:done,total}=m.event
+  const percent=total?Math.floor(done/total*100):null
+  const finished=job.state==='done'
+  const title=finished?l('done'):m.error?l(job.state):action?l(action):l(phase)
+  const model=m.mode==='model'
+  return html`<div class="transfer-grid">
+    <article class="surface-pane progress">
+      <div class="row"><span>${modeLabel(m.mode)}</span>${icon(finished?'circle-check':m.error?'triangle-alert':'arrow-left-right')}</div>
+      <h2>${job.body.desired.title}</h2>
+      <div class="meter" role="status" aria-live="polite">
+        <span>${title}</span>
+        ${percent!==null?html`<strong>${percent}%</strong>`:nothing}
+        <div class="row"><span>${job.kind==='sync'?t('Изменения','Changes'):t('Проверено блоков','Verified blocks')}</span>
+          <span>${done} / ${total}</span></div>
+        <progress value=${done} max=${total||1} aria-label=${title}></progress>
+      </div>
+      ${m.error?notice(m.error,'warn'):nothing}
+      <div class="row wrap">
+      ${s.running?btn('pause',t('Приостановить','Pause'),()=>{m.stop=true;nav.render()},'flat',m.stop):
+        html`${finished?btn('book-open',t('Открыть в Pereplet','Open in Pereplet'),()=>act(()=>nav.open({library_id:job.library,project_id:job.project})),'primary'):nothing}
+         ${btn('history',l('journal'),journal,'flat')}`}
+      </div>
+    </article>
+    <aside class="fields">
+      <div class="surface-pane notes">
+       <h3>${targetLabel(job.target)}</h3>
+       <p>${model?modelHint():t('После переноса сохраните ручные правки в редакторе и обновите его вкладку. Проверьте вложения и оформление.',
+         'After transfer, save manual editor changes, refresh the editor tab and check the attachments and layout.')}</p>
+       ${job.body.skipped.map(x=>notice(t('Пропущен блок ','Skipped block ')+(x.index+1)+' · '+x.style,'warn'))}
+       ${finished&&model?html`
+         ${btn('pencil',t('Изменить в модели','Edit model'),()=>act(()=>modelEdit(m.editor)),'flat')}
+         ${btn('folder-down',l('pull'),()=>pull('model',m.editor.id),'flat')}`:nothing}
+       ${finished&&!model?btn('external-link',t('Вернуться в редактор','Return to editor'),()=>act(()=>chrome.tabs.update(s.binding.tabId,{active:true}))):nothing}
+      </div>
+      <div class="surface-pane notes">
+        <h3>${t('Операция','Operation')} · ${last(job.id)}</h3>
+        <p>${t('Подтверждено','Confirmed')} · ${job.body.cursor}</p>
+        <p>${t('Пропущено','Skipped')} · ${job.body.skipped.length}</p>
+        <p>${t('Без ответа','Unconfirmed')} · ${job.body.pending?1:0}</p>
+        ${job.body.localDone?html`<p>Git · ${job.body.localDone.head.slice(0,8)}</p>`:nothing}
+      </div>
+    </aside>
+  </div>`
+}
+export function transferView(){
+  const m=s.transfer
+  if(!m)return nothing
+  const content=m.step==='select'?selection(m):m.step==='run'?progress(m):review(m)
+  return s.view==='project'?content:html`<main class="container move">${content}</main>`
+}
+async function modelEdit(editor){
+  const snapshot=await editor.send({op:'snapshot'})
+  const result=await readRemote(snapshot,null,editor)
+  let index=0
+  dialog(t('Правка в локальной модели','Local model edit'),draw=>html`
+    ${notice(modelHint())}
+    ${options(result.doc.blocks.map((b,i)=>[String(i),i+1+' · '+blockLabel(b.type)]),String(index),v=>{index=Number(v);draw()},t('Блок','Block'),'wide')}
+    <label class="field"><span>${result.doc.blocks[index].text?t('Текст','Text'):t('Подпись','Caption')}</span>
+      <textarea name="value" .value=${result.doc.blocks[index].text||result.doc.blocks[index].caption||''}></textarea>
+    </label>`,
+    t('Сохранить в модели','Save in model'),async data=>{
+      const block=result.doc.blocks[index]
+      const key=block.text?'text':'caption'
+      block[key]=data.get('value')
+      if(key==='caption'&&!block[key])delete block[key]
+      const row=snapshot.blocks.find(x=>x.remoteId===result.ids[block.id])
+      await editor.modify(snapshot.stamp,{remoteId:row.remoteId,action:'replace',block:nativeBlock(block,row.attachments)})
+      toast(t('Изменения записаны в модель','Changes saved in the model'))
+    })
+}
+export function journal(){
+  return act(async()=>{
+    s.activity=await api.jobs()
+    s.models=await store.list()
+    s.view='journal'
+    window.scrollTo(0,0)
+  })
+}
+async function jobDetails(id){
+  const job=await api.job(id)
+  const pending=!['stopped','done'].includes(job.state)
+  const [mode,target]=job.target.split(':')
+  dialog(t('Операция ','Operation ')+last(id),(_,close)=>html`
+    <h3>${job.body.desired.title}</h3>
+    <p>${targetLabel(job.target)} · ${job.head?.slice(0,8)||job.body.localDone?.head.slice(0,8)||'—'}</p>
+    <div class="log-list">${job.events.map(event=>html`
+      <div class="row"><span>${date(event.time,true)}</span><span>${l(event.phase)}${event.action?' · '+l(event.action):''}</span>
+        <span>${event.count} / ${event.total}</span></div>`)}</div>
+    ${pending?html`
+      ${notice(t('Перед продолжением сравните версию и состояние редактора. Прежние записи останутся на месте.',
+        'Before resuming, check the version and editor state. Existing writes will be preserved.'))}
+      ${btn('square',t('Завершить без повтора','Close without retrying'),()=>{
+        close()
+        dialog(t('Остановить перенос?','Stop transfer?'),notice(t('Уже добавленные блоки останутся.','Existing blocks will remain.')),
+          l('stop'),async()=>{await transport(null).record(job,{phase:'stopped',...progressOf(job)},'stopped');await journal()},{danger:true})
+      },'quiet red')}
+    `:nothing}`,
+    pending?t('Проверить и продолжить','Review and resume'):null,async()=>{
+      const editor=getEditor(mode,target)
+      s.transfer={...initial(job.kind,mode),editor,step:'resume',plan:{job,ready:true,conflicts:[]},doc:null,selected:target,library:job.library}
+      s.view='move'
+    })
+}
+export function activityView(){
+  return html`<main class="container journal">
+    <div class="row hero"><h1>${l('journal')}</h1>${btn('refresh-cw',l('refresh'),journal,'surface')}</div>
+    <div class="activity-grid">
+      <section class="stack">
+        ${!s.activity.length?html`<div class="empty"><h2>${t('Здесь появятся операции переноса','Transfers will appear here')}</h2></div>`:nothing}
+        ${s.activity.map(job=>html`<button class="log" @click=${()=>act(()=>jobDetails(job.id))}>
+          ${icon(job.state==='done'?'circle-check':job.state==='stopped'?'square':'circle-alert')}
+          <span><strong>${l(job.kind)}</strong><small>${jobTitle(job)} · ${last(job.target)}</small></span>
+          <span><strong>${l(job.state)}</strong><small>${date(job.updated,true)}</small></span>
+          ${icon('chevron-right')}</button>`)}
+      </section>
+      <aside class="fields">
+        <div class="surface-pane notes">
+          <h3>HSE Design</h3>
+          ${s.binding?btn('folder-down',l('pull'),()=>pull('hse'),'primary'):html`<p>${bindingHint()}</p>`}
+        </div>
+        <div class="surface-pane notes">
+          <h3>${l('model')}</h3>
+          <p>${modelHint()}</p>
+          ${s.models.map(d=>html`<div class="model-entry">
+             <strong>${d.title}</strong><small>${count(d.count)} · ${last(d.id)}</small>
+             <div class="row">
+               ${btn('folder-down',l('pull'),()=>pull('model',d.id),'flat small')}
+               ${ib('pencil',l('change'),()=>act(()=>modelEdit(getEditor('model',d.id))),'flat',!d.count)}
+             </div></div>`)}
+        </div>
+      </aside>
+    </div>
+  </main>`
+}
