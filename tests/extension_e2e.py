@@ -9,10 +9,12 @@ from __future__ import annotations
 import asyncio
 import os
 import secrets
+import shutil
 import socket
 import tempfile
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 import httpx
@@ -29,6 +31,62 @@ SCREENS = Path(os.getenv("PEREPLET_SCREENSHOTS", ROOT / "test-results"))
 SCREENS.mkdir(exist_ok=True, parents=True)
 EXTENSION = ROOT / "dist/extension"
 URL = "http://127.0.0.1:8765"
+
+
+def inspection_copy(page, name, key):
+    """Local, script-free copies of the test DOM for independent layout tools.
+
+    Only the disposable fixtures from this test are eligible. Resolve local
+    object URLs while the page is still open, remove any form values.
+    """
+    folder = SCREENS / "ui"
+    folder.mkdir(exist_ok=True)
+    for mask in ("*.woff2", "*.css", "icon32.png"):
+        for path in EXTENSION.glob(mask):
+            shutil.copyfile(path, folder / path.name)
+    # This audit covers application chrome. Preserve each author's own typography,
+    # words and colours as a capture from its independent Shadow DOM, like an image.
+    # Live assertions and the unaltered page screenshots still include the originals.
+    previews = page.locator("pereplet-preview")
+    art = []
+    scroll_y = page.evaluate("scrollY")
+    for i in range(previews.count()):
+        filename = f"{name}-artwork-{i}.png"
+        preview_element = previews.nth(i)
+        if preview_element.is_visible():
+            preview_element.screenshot(path=folder / filename)
+            art.append(filename)
+        else:
+            art.append(None)
+    if art:
+        page.evaluate("y=>window.scrollTo(0,y)", scroll_y)
+    doc = page.evaluate(
+        """async art => {
+        let i=0
+        const html=document.documentElement.innerHTML.replace(/<pereplet-preview[^>]*><\\/pereplet-preview>/g,()=>{
+            const file=art[i++]
+            return file ? '<pereplet-preview><img src="'+file+'" alt="" style="display:block;width:100%;height:auto"></pereplet-preview>' : ''
+        })
+        let body = '<!doctype html><html lang="' + document.documentElement.lang +
+            '" data-theme="' + document.documentElement.dataset.theme + '">' + html + '</html>'
+        body = body.replace(/<script[^>]*><\\/script>/g, '').replace(/<input[^>]*type="password"[^>]*>/g,
+            input => input.replace(/ value="[^"]*"/g,''))
+        for (const root of [document]) {
+            for (const img of root.querySelectorAll('img[src^="blob:"]')) {
+                if (!img.complete || !img.naturalWidth) continue
+                const canvas = document.createElement('canvas')
+                canvas.width = img.naturalWidth
+                canvas.height = img.naturalHeight
+                canvas.getContext('2d').drawImage(img, 0, 0)
+                body = body.replaceAll(img.src, canvas.toDataURL())
+            }
+        }
+        return body
+    }""",
+        art,
+    )
+    assert key not in doc and "<script" not in doc
+    (folder / (name + ".html")).write_text(doc, encoding="utf-8")
 
 
 async def agent(key):
@@ -68,11 +126,128 @@ async def agent(key):
                 assert not saved["changed"]
 
 
+def lifecycle(page, service, btn, shot):
+    """Drive the public UI through a round trip, including a real browser download."""
+    title = "Атлас городских маршрутов"
+    copied = "Атлас · печатная версия"
+    renamed = "Атлас · второй том"
+    modal = page.locator("dialog[open]")
+
+    def confirm(text):
+        modal.get_by_role("button", name=text, exact=True).click()
+        modal.wait_for(state="hidden", timeout=30000)
+
+    def menu(name, item):
+        btn("Действия · " + name).click()
+        page.locator("[popover]:popover-open").get_by_role("button", name=item, exact=True).click()
+
+    def card(name):
+        return page.locator(".card-body").filter(has_text=name)
+
+    # A cancelled form must not create anything or lose the keyboard position.
+    btn("Новая презентация").click()
+    expect(modal.locator("input[name=title]")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(btn("Новая презентация")).to_be_focused()
+    menu(title, "Создать копию")
+    modal.locator("input[name=title]").fill(copied)
+    modal.get_by_role("combobox").select_option("study")
+    confirm("Создать копию")
+    expect(card(copied)).to_have_count(1)
+    assert len(service.projects("study")) == 1
+    menu(copied, "Переименовать")
+    modal.locator("input[name=title]").fill(renamed)
+    confirm("Переименовать")
+    expect(card(copied)).to_have_count(0)
+    menu(renamed, "Удалить")
+    shot("22-trash-confirm")
+    confirm("Удалить")
+    expect(card(renamed)).to_have_count(0)
+    btn("Корзина").click()
+    expect(card(renamed)).to_have_count(1)
+    btn("Вернуть из корзины").click()
+    page.get_by_text("Корзина пуста").wait_for()
+    btn("Библиотека").click()
+    card(renamed).click()
+    page.locator(".outline .line").first.wait_for()
+    btn("Ниже · 1").click()
+    expect(page.locator(".line-label").first).to_contain_text("Текст", timeout=25000)
+    btn("Добавить блок").click()
+    modal.locator("textarea[name=text]").fill("Остановка у набережной")
+    confirm("Сохранить версию")
+    expect(page.locator("pereplet-preview section")).to_have_count(3)
+    btn("Версии").click()
+    expect(page.locator(".version")).to_have_count(4, timeout=20000)
+    page.locator(".version").nth(1).click()
+    btn("Восстановить").click()
+    shot("23-restore-confirm")
+    confirm("Восстановить")
+    expect(page.locator("pereplet-preview section")).to_have_count(2)
+    item = service.projects("study")[0]
+    pid = item["project_id"]
+    assert item["title"] == renamed and len(service.versions("study", pid)) == 5
+    with page.expect_download(timeout=30000) as downloaded:
+        menu(renamed, "Экспорт ZIP")
+        expect(modal.get_by_role("combobox", name="Содержимое архива")).to_have_value("all")
+        confirm("Подготовить ZIP")
+    archive = downloaded.value.path()
+    assert archive.stat().st_size > 1000
+    with page.expect_download(timeout=30000) as working:
+        menu(renamed, "Экспорт ZIP")
+        modal.get_by_role("combobox", name="Содержимое архива").select_option("current")
+        shot("26-export-snapshot")
+        confirm("Подготовить ZIP")
+    plain = working.value.path()
+    with zipfile.ZipFile(plain) as new:
+        assert not any(name.startswith(".git") for name in new.namelist())
+        assert {"project.json", "blocks.json"} <= set(new.namelist())
+    btn("Библиотека").click()
+    btn("Импорт").click()
+    with page.expect_file_chooser() as picker:
+        btn("ZIP презентации").click()
+    picker.value.set_files(
+        {"name": "copy.zip", "mimeType": "application/zip", "buffer": archive.read_bytes()}
+    )
+    modal.get_by_text("copy.zip", exact=False).wait_for()
+    modal.get_by_role("combobox", name="Куда сохранить").select_option("works")
+    expect(modal.get_by_role("combobox", name="История изменений")).to_have_value("auto")
+    shot("24-import")
+    confirm("Импорт")
+    expect(page.locator(".doc-label h1")).to_have_text(renamed)
+    imported = next(x for x in service.projects("works") if x["title"] == renamed)
+    assert imported["head"] == item["head"]
+    assert service.versions("works", imported["project_id"]) == service.versions("study", pid)
+    btn("Библиотека").click()
+    expect(card(renamed)).to_have_count(2, timeout=22000)
+    for fresh, content in [(False, plain.read_bytes()), (True, archive.read_bytes())]:
+        btn("Импорт").click()
+        with page.expect_file_chooser() as picker:
+            btn("ZIP презентации").click()
+        picker.value.set_files({"name": "project.zip", "mimeType": "application/zip", "buffer": content})
+        modal.get_by_text("project.zip", exact=False).wait_for()
+        if fresh:
+            modal.get_by_role("combobox", name="История изменений").select_option("fresh")
+            shot("25-import-fresh")
+        modal.get_by_role("combobox", name="Куда сохранить").select_option("works")
+        confirm("Импорт")
+        expect(page.locator(".doc-label h1")).to_have_text(renamed)
+        expect(page.locator("#feedback")).to_contain_text("Создана первая версия")
+        btn("Версии").click()
+        expect(page.locator(".version")).to_have_count(1, timeout=20000)
+        btn("Библиотека").click()
+    expect(card(renamed)).to_have_count(4, timeout=22000)
+    assert len(service.versions("study", pid)) == 5
+    print(
+        "checked duplicate / rename / trash / restore / reorder / add / revert / ZIP / import", flush=True
+    )
+
+
 def test_ui(page, service, settings):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("requestfailed", lambda req: print("failed:", req.url[:120], req.failure, flush=True))
     page.on("console", lambda e: print("console error", e.text[:140]) if e.type == "error" else None)
-    page.set_default_timeout(12000)
+    page.set_default_timeout(30000)
 
     def btn(label):
         return page.get_by_role("button", name=label, exact=True).first
@@ -87,6 +262,8 @@ def test_ui(page, service, settings):
                    <= c.getBoundingClientRect().bottom + 1)"""
             ), name + " card overflow"
         page.screenshot(path=SCREENS / (name + ".png"))
+        if os.getenv("PEREPLET_INSPECT_UI"):
+            inspection_copy(page, name, settings.api_key)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), name + " overflow"
         print("checked", name, flush=True)
 
@@ -96,6 +273,10 @@ def test_ui(page, service, settings):
     try:
         page.goto(EXTENSION_ORIGIN + "/index.html")
         page.locator("input[name=key]").wait_for()
+        contexts = page.evaluate(
+            "chrome.runtime.getContexts({contextTypes:['TAB'], documentUrls:[location.href]})"
+        )
+        assert len(contexts) == 1 and contexts[0]["tabId"] >= 0
         shot("01-connect")
         page.locator(".welcome-demo").click()
         expect(page.locator("pereplet-preview section")).to_have_count(6)
@@ -103,6 +284,9 @@ def test_ui(page, service, settings):
         page.locator("input[name=key]").fill("not-the-key")
         btn("Подключить").click()
         page.get_by_text("Ключ не подошёл", exact=False).first.wait_for()
+        expect(page.locator("input[name=key]")).to_have_attribute("aria-invalid", "true")
+        page.locator("input[name=key]").fill("")
+        shot("15-invalid-key")
         page.locator("input[name=key]").fill(settings.api_key)
         btn("Подключить").click()
         page.locator(".card img").first.wait_for()
@@ -114,24 +298,60 @@ def test_ui(page, service, settings):
         cdp.send("CSS.enable")
         root = cdp.send("DOM.getDocument")["root"]["nodeId"]
         for selector in (".brand", ".hero h1"):
-            nid = cdp.send("DOM.querySelector", {"nodeId": root,"selector":selector})["nodeId"]
-            fonts = cdp.send("CSS.getPlatformFontsForNode", {"nodeId":nid})["fonts"]
-            print("Rendered fonts",selector, fonts,flush=True)
+            nid = cdp.send("DOM.querySelector", {"nodeId": root, "selector": selector})["nodeId"]
+            fonts = cdp.send("CSS.getPlatformFontsForNode", {"nodeId": nid})["fonts"]
+            print("Rendered fonts", selector, fonts, flush=True)
             assert any(row["isCustomFont"] and "Inter" in row["familyName"] for row in fonts)
         assert page.locator("svg.lucide").count() > 6
         primary = page.locator(".primary").first
         assert primary.evaluate("e=>getComputedStyle(e).color") == "rgb(20, 34, 25)"
         assert primary.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgb(189, 239, 200)"
         shot("02-library")
+        page.keyboard.press("/")
+        search = page.locator("input[type=search]")
+        expect(search).to_be_focused()
+        has_focus = page.evaluate("document.activeElement.matches(':focus-visible')")
+        assert has_focus
+        page.keyboard.press("Tab")
+        assert page.evaluate(
+            "document.activeElement.tagName === 'SELECT' && getComputedStyle(document.activeElement).outlineStyle==='solid'"
+        )
+        search.fill("атлас")
+        expect(page.locator(".card")).to_have_count(1)
+        search.fill("ничего нет")
+        btn("Сбросить поиск").wait_for()
+        btn("Сбросить поиск").click()
+        expect(page.locator(".card")).to_have_count(8)
+        folders = page.get_by_role("combobox", name="Фильтр по папке")
+        folders.select_option("study")
+        page.get_by_text("В папке пока нет презентаций").wait_for()
+        shot("16-empty-library")
+        folders.select_option("works")
+        page.get_by_role("combobox", name="Сортировка").select_option("name")
+        page.reload()
+        page.locator(".card img").first.wait_for()
+        expect(folders).to_have_value("works")
+        sort = page.get_by_role("combobox", name="Сортировка")
+        expect(sort).to_have_value("name")
+        folders.select_option("")
+        sort.select_option("date")
         btn("Тёмная").click()
         assert primary.evaluate("e=>getComputedStyle(e).color") == "rgb(20, 34, 25)"
         assert primary.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgb(189, 239, 200)"
         shot("03-library-dark")
         size(390, 844)
         shot("04-narrow-dark")
+        size(375, 812)
+        shot("17-dark-375")
+        size(390, 844)
         btn("Настройки").click()
         btn("English").click()
         shot("05-settings-en")
+        page.get_by_text("Separate browser in Docker").click()
+        expect(page.get_by_text("./start.sh browser local", exact=True)).to_be_visible()
+        expect(page.get_by_text("./start.sh browser on", exact=True)).to_be_visible()
+        btn("Check connection").click()
+        shot("20-browser-en")
         btn("Light").click()
         btn("Library").click()
         page.locator(".card img").first.wait_for()
@@ -145,6 +365,7 @@ def test_ui(page, service, settings):
         size(1440, 920)
         btn("Settings").click()
         btn("Русский").click()
+        shot("21-settings-wide")
         btn("Библиотека").click()
         page.locator(".card-body").filter(has_text="книжной ярмарки").first.click()
         page.locator("pereplet-preview section").first.wait_for()
@@ -163,12 +384,15 @@ def test_ui(page, service, settings):
         btn("Сравнить").click()
         page.locator(".changes").wait_for()
         shot("10-diff")
+        expect(page.locator(".changes .diff-head div").first).to_contain_text("Версия 1")
+        expect(page.locator(".changes pereplet-preview figcaption mark").last).to_contain_text("Маршруты")
         btn("Светлая").click()
         btn("Перенос").click()
         btn("Локальная модель").click()
         btn("Проверить перед переносом").click()
         btn("Создать черновик").wait_for()
         shot("11-review")
+        expect(page.locator(".file-summary li")).to_have_count(6)
         btn("Создать черновик").click()
         page.locator("progress[value]:not([value='0'])").wait_for(timeout=45000)
         shot("12-progress")
@@ -196,6 +420,36 @@ def test_ui(page, service, settings):
         btn("Открыть в Pereplet").wait_for(timeout=90000)
         assert len(service.journal.jobs()) == 3
         assert all(j["state"] == "done" for j in service.journal.jobs())
+        btn("Открыть в Pereplet").click()
+        btn("Библиотека").click()
+        page.locator(".card img").first.wait_for()
+        lifecycle(page, service, btn, shot)
+        # A corrupt neighbour and a disconnected disk must not hide valid presentations.
+        bad = service.create("works", "Тест повреждения")
+        corrupt = service.library("works").folder(bad["project_id"])
+        (corrupt / "blocks.json").write_text("not JSON")
+        other = service.library("study").root
+        other.rename(other.with_name("ejected"))
+        btn("Обновить").click()
+        page.locator(".damaged").first.wait_for()
+        expect(page.locator(".damaged").first).to_contain_text("blocks.json")
+        page.get_by_text("Диск недоступен", exact=False).first.wait_for()
+        search.fill(bad["project_id"])
+        shot("18-damaged")
+        search.fill("")
+        page.locator(".card-body").filter(has_text="Атлас городских").first.click()
+        page.locator("pereplet-preview section").first.wait_for()
+        btn("Библиотека").click()
+        page.locator(".card img").first.wait_for()
+        # Simulate the local server disappearing. No outgoing website connection.
+        offline = URL + "/api/**"
+        page.route(offline, lambda route: route.abort())
+        btn("Обновить").click()
+        page.get_by_text("Сервер недоступен", exact=False).first.wait_for()
+        shot("19-offline")
+        page.unroute(offline)
+        btn("Проверить ещё раз").click()
+        page.locator(".card img").first.wait_for()
         assert not errors, errors
     except Exception:
         print("page errors", errors, flush=True)

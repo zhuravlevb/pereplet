@@ -1,136 +1,215 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
-import {hash,onDisk} from '../extension/merge.mjs'
-import {ModelEditor} from '../extension/simulator.mjs'
-import {execute,planTransfer,uid} from '../extension/transfer.mjs'
+import { readFileSync } from 'node:fs'
+import { hash, onDisk } from '../extension/merge.mjs'
+import { ModelEditor } from '../extension/simulator.mjs'
+import { execute, planTransfer, plannedUploads, uid } from '../extension/transfer.mjs'
 
-const read=n=>readFileSync(new URL('../examples/'+n,import.meta.url))
-const example=JSON.parse(read('project.hse.json'))
-const plan={meta:{title:example.title},blocks:example.blocks.map((b,i)=>({...b,id:'b'+i})),
-            changed:[],head:'1'.repeat(40),revision:'2'.repeat(64),library_id:'one',project_id:'here',
-            validation:{valid:true,assets:await Promise.all([...new Set(example.blocks.flatMap(b=>b.files||[]))].map(async name=>({name,copy:await hash(read(name))}))) } }
+const read = (n) => readFileSync(new URL('../examples/' + n, import.meta.url))
+const example = JSON.parse(read('project.hse.json'))
+const plan = {
+  meta: { title: example.title },
+  blocks: example.blocks.map((b, i) => ({ ...b, id: 'b' + i })),
+  changed: [],
+  head: '1'.repeat(40),
+  revision: '2'.repeat(64),
+  library_id: 'one',
+  project_id: 'here',
+  validation: {
+    valid: true,
+    assets: await Promise.all(
+      [...new Set(example.blocks.flatMap((b) => b.files || []))].map(async (name) => ({
+        name,
+        copy: await hash(read(name)),
+      })),
+    ),
+  },
+}
 
-async function fixture(){
-  let data,local=structuredClone(plan),pending
-  const receipts=[],written=[]
-  const store={async transaction(id,fn){if(fn)data=fn(structuredClone(data));return structuredClone(data)}}
-  const editor=new ModelEditor(store,uid())
-  const io={editor,local:async()=>structuredClone(local),asset:async(j,name)=>({name,mime:'image/png',base64:read(name).toString('base64')}),
-    record:async(job,event,state,common)=>{
-      if(pending?.id===job.id)assert.equal(job.version,pending?.version)
-      pending=structuredClone({...job,version:job.version+1,state})
-      receipts.push({event,state,common})
-      return {version:pending.version}
+async function fixture() {
+  let data,
+    local = structuredClone(plan),
+    pending
+  const receipts = [],
+    written = []
+  const store = {
+    async transaction(id, fn) {
+      if (fn) data = fn(structuredClone(data))
+      return structuredClone(data)
     },
-    saveLocal:async(job,doc,assets)=>{
-      const validation=job.kind==='pull'?{assets:[],valid:true}:local.validation
-      for(const [name,blob] of assets){
-        validation.assets.push({name,copy:await hash(new Uint8Array(await blob.arrayBuffer()))})
+  }
+  const editor = new ModelEditor(store, uid())
+  const io = {
+    editor,
+    local: async () => structuredClone(local),
+    asset: async (j, name) => ({ name, mime: 'image/png', base64: read(name).toString('base64') }),
+    record: async (job, event, state, common) => {
+      if (pending?.id === job.id) assert.equal(job.version, pending?.version)
+      pending = structuredClone({ ...job, version: job.version + 1, state })
+      receipts.push({ event, state, common })
+      return { version: pending.version }
+    },
+    saveLocal: async (job, doc, assets) => {
+      const validation = job.kind === 'pull' ? { assets: [], valid: true } : local.validation
+      for (const [name, blob] of assets) {
+        validation.assets.push({ name, copy: await hash(new Uint8Array(await blob.arrayBuffer())) })
       }
-      local={...local,meta:{title:doc.title},blocks:doc.blocks,validation,changed:[],revision:uid()+uid(),
-             head:'f'.repeat(40),project_id:job.project}
+      local = {
+        ...local,
+        meta: { title: doc.title },
+        blocks: doc.blocks,
+        validation,
+        changed: [],
+        revision: uid() + uid(),
+        head: 'f'.repeat(40),
+        project_id: job.project,
+      }
       written.push(job.project)
       return local
-    },readBack:async()=>local}
-  const initial=await planTransfer({editor,local,kind:'push'})
-  return {editor,io,initial,receipts,written,store,get local(){return local},get data(){return data},get pending(){return structuredClone(pending)}}
+    },
+    readBack: async () => local,
+  }
+  const initial = await planTransfer({ editor, local, kind: 'push' })
+  return {
+    editor,
+    io,
+    initial,
+    receipts,
+    written,
+    store,
+    get local() {
+      return local
+    },
+    get data() {
+      return data
+    },
+    get pending() {
+      return structuredClone(pending)
+    },
+  }
 }
-test('Первое создание, повтор, двусторонняя правка и точечное обновление',async()=>{
-  const f=await fixture()
-  const common=await execute(f.initial.job,f.io)
-  assert.equal(f.data.rows.length,6)
-  assert.equal(f.data.project.title[0].name,example.title)
-  assert.deepEqual(f.data.rows.map(r=>r.style),['image','normal','colored','slider','normal','two_pictures'])
-  assert.deepEqual(f.data.rows.map(r=>r.text),example.blocks.map(b=>b.text||''))
-  const original=f.data.rows.map(r=>r.postId)
-  assert.equal(Object.keys(common.files).length,6)
-  assert.equal(f.receipts.at(-1).state,'done')
-  await assert.rejects(execute(f.initial.job,f.io),/target/)
-  await assert.rejects(planTransfer({editor:f.editor,kind:'push',local:f.local}),/notEmpty/)
-  const same=await planTransfer({editor:f.editor,local:f.local,kind:'sync',common})
-  assert.equal(same.reason,'same')
-  assert.deepEqual(same.job.body.remoteOps,[])
-  f.data.project.tags=['Вручную']
-  f.data.project.cover='existing'
-  f.data.project.description='Мой проект'
-  f.local.blocks[1].text='Моя правка'
-  f.data.rows[4].text='Правка в редакторе'
-  const changed=await planTransfer({editor:f.editor,local:f.local,kind:'sync',common})
-  assert.deepEqual(changed.job.body.remoteOps,[{action:'replace',id:'b1'}])
-  const base=await execute(changed.job,f.io)
-  assert.deepEqual(f.data.rows.map(r=>r.postId),original)
-  assert.equal(f.data.rows[1].text,'Моя правка')
-  assert.equal(f.local.blocks[4].text,'Правка в редакторе')
-  assert.deepEqual(f.data.project.tags,['Вручную'])
-  assert.equal(f.data.project.description,'Мой проект')
-  assert.equal(f.data.project.cover,'existing')
-  f.local.blocks[1].text='Локально'
-  f.data.rows[1].text='На сайте'
-  const sync={editor:f.editor,local:f.local,kind:'sync',common:base}
-  const conflict=await planTransfer(sync)
+test('Первое создание, повтор, двусторонняя правка и точечное обновление', async () => {
+  const f = await fixture()
+  const common = await execute(f.initial.job, f.io)
+  assert.equal(f.data.rows.length, 6)
+  assert.equal(f.data.project.title[0].name, example.title)
+  assert.deepEqual(
+    f.data.rows.map((r) => r.style),
+    ['image', 'normal', 'colored', 'slider', 'normal', 'two_pictures'],
+  )
+  assert.deepEqual(
+    f.data.rows.map((r) => r.text),
+    example.blocks.map((b) => b.text || ''),
+  )
+  const original = f.data.rows.map((r) => r.postId)
+  assert.equal(Object.keys(common.files).length, 6)
+  assert.equal(f.receipts.at(-1).state, 'done')
+  await assert.rejects(execute(f.initial.job, f.io), /target/)
+  await assert.rejects(planTransfer({ editor: f.editor, kind: 'push', local: f.local }), /notEmpty/)
+  const same = await planTransfer({ editor: f.editor, local: f.local, kind: 'sync', common })
+  assert.equal(same.reason, 'same')
+  assert.deepEqual(same.job.body.remoteOps, [])
+  f.data.project.tags = ['Вручную']
+  f.data.project.cover = 'existing'
+  f.data.project.description = 'Мой проект'
+  f.local.blocks[1].text = 'Моя правка'
+  f.data.rows[4].text = 'Правка в редакторе'
+  const changed = await planTransfer({ editor: f.editor, local: f.local, kind: 'sync', common })
+  assert.deepEqual(changed.job.body.remoteOps, [{ action: 'replace', id: 'b1' }])
+  const base = await execute(changed.job, f.io)
+  assert.deepEqual(
+    f.data.rows.map((r) => r.postId),
+    original,
+  )
+  assert.equal(f.data.rows[1].text, 'Моя правка')
+  assert.equal(f.local.blocks[4].text, 'Правка в редакторе')
+  assert.deepEqual(f.data.project.tags, ['Вручную'])
+  assert.equal(f.data.project.description, 'Мой проект')
+  assert.equal(f.data.project.cover, 'existing')
+  f.local.blocks[1].text = 'Локально'
+  f.data.rows[1].text = 'На сайте'
+  const sync = { editor: f.editor, local: f.local, kind: 'sync', common: base }
+  const conflict = await planTransfer(sync)
   assert.ok(!conflict.ready)
-  const resolved=await planTransfer({...sync,choices:{'block-b1':'remote'}})
-  const merged=await execute(resolved.job,f.io)
-  assert.equal(f.local.blocks[1].text,'На сайте')
-  assert.deepEqual(merged.doc,onDisk(f.local))
+  const resolved = await planTransfer({ ...sync, choices: { 'block-b1': 'remote' } })
+  const merged = await execute(resolved.job, f.io)
+  assert.equal(f.local.blocks[1].text, 'На сайте')
+  assert.deepEqual(merged.doc, onDisk(f.local))
 })
-test('Обратный перенос возвращает блоки и доступные медиа в независимую копию',async()=>{
-  const f=await fixture()
-  await execute(f.initial.job,f.io)
-  const reverse=await planTransfer({editor:f.editor,kind:'pull',library:'two'})
-  const result=await execute(reverse.job,f.io)
-  assert.equal(result.doc.blocks.length,6)
-  assert.equal(f.local.validation.assets.length,4)
-  assert.equal(f.written.length,1)
-  assert.notEqual(f.written[0],plan.project_id)
-  assert.equal(f.local.blocks[3].caption,plan.blocks[3].caption)
+test('Обратный перенос возвращает блоки и доступные медиа в независимую копию', async () => {
+  const f = await fixture()
+  await execute(f.initial.job, f.io)
+  const reverse = await planTransfer({ editor: f.editor, kind: 'pull', library: 'two' })
+  const result = await execute(reverse.job, f.io)
+  assert.equal(result.doc.blocks.length, 6)
+  assert.equal(f.local.validation.assets.length, 4)
+  assert.equal(f.written.length, 1)
+  assert.notEqual(f.written[0], plan.project_id)
+  assert.equal(f.local.blocks[3].caption, plan.blocks[3].caption)
 })
-test('Потерянный ответ сверяется до продолжения без повторного блока или черновика',async()=>{
-  for(const action of ['append','create']){
-    const f=await fixture()
-    const method=action==='append'?'send':'create'
-    const send=f.editor[method].bind(f.editor)
-    let once=true
-    f.editor[method]=async arg=>{
-      const result=await send(arg)
-      if(once && (action==='create'||arg.op==='append')){once=false;throw Error('offline')}
+test('Потерянный ответ сверяется до продолжения без повторного блока или черновика', async () => {
+  for (const action of ['append', 'create']) {
+    const f = await fixture()
+    const method = action === 'append' ? 'send' : 'create'
+    const send = f.editor[method].bind(f.editor)
+    let once = true
+    f.editor[method] = async (arg) => {
+      const result = await send(arg)
+      if (once && (action === 'create' || arg.op === 'append')) {
+        once = false
+        throw Error('offline')
+      }
       return result
     }
-    await assert.rejects(execute(f.initial.job,f.io),/offline/)
-    const interrupted=f.pending
-    assert.equal(interrupted.state,'unknown')
-    const result=await execute(interrupted,f.io)
-    assert.equal(result.doc.blocks.length,6)
-    assert.equal(f.data.rows.length,6)
-    assert.equal(Object.keys(f.data.files).length,6)
-    assert.ok(f.receipts.some(r=>r.event.phase==='reconciled'))
+    await assert.rejects(execute(f.initial.job, f.io), /offline/)
+    const interrupted = f.pending
+    assert.equal(interrupted.state, 'unknown')
+    const result = await execute(interrupted, f.io)
+    assert.equal(result.doc.blocks.length, 6)
+    assert.equal(f.data.rows.length, 6)
+    assert.equal(Object.keys(f.data.files).length, 6)
+    assert.ok(f.receipts.some((r) => r.event.phase === 'reconciled'))
   }
 })
-test('Потерянная загрузка без ID требует ручной проверки, повтор заблокирован',async()=>{
-  const f=await fixture()
-  const send=f.editor.send.bind(f.editor)
-  f.editor.send=async arg=>{
-    const result=await send(arg)
-    if(arg.op==='upload')throw Error('offline')
+test('Потерянная загрузка без ID требует ручной проверки, повтор заблокирован', async () => {
+  const f = await fixture()
+  const send = f.editor.send.bind(f.editor)
+  f.editor.send = async (arg) => {
+    const result = await send(arg)
+    if (arg.op === 'upload') throw Error('offline')
     return result
   }
-  await assert.rejects(execute(f.initial.job,f.io),/offline/)
-  await assert.rejects(execute(f.pending,f.io),/uncertainUpload/)
-  assert.equal(Object.keys(f.data.files).length,1)
-  assert.equal(f.data.rows.length,0)
+  await assert.rejects(execute(f.initial.job, f.io), /offline/)
+  await assert.rejects(execute(f.pending, f.io), /uncertainUpload/)
+  assert.equal(Object.keys(f.data.files).length, 1)
+  assert.equal(f.data.rows.length, 0)
 })
-test('Изменение ревизии до отправки и прерывание до записи',async()=>{
-  const f=await fixture()
-  f.local.revision='9'.repeat(64)
-  await assert.rejects(execute(f.initial.job,f.io),/stale/)
-  assert.equal(f.data,undefined)
-  const g=await fixture()
-  g.io.stop=()=>g.data?.rows.length===2
-  await assert.rejects(execute(g.initial.job,g.io),/stopped/)
-  const job=g.pending
-  assert.equal(job.state,'paused')
-  g.io.stop=()=>false
-  await execute(job,g.io)
-  assert.equal(g.data.rows.length,6)
+test('Изменение ревизии до отправки и прерывание до записи', async () => {
+  const f = await fixture()
+  f.local.revision = '9'.repeat(64)
+  await assert.rejects(execute(f.initial.job, f.io), /stale/)
+  assert.equal(f.data, undefined)
+  const g = await fixture()
+  g.io.stop = () => g.data?.rows.length === 2
+  await assert.rejects(execute(g.initial.job, g.io), /stopped/)
+  const job = g.pending
+  assert.equal(job.state, 'paused')
+  g.io.stop = () => false
+  await execute(job, g.io)
+  assert.equal(g.data.rows.length, 6)
+})
+
+test('Сводка и запись учитывают те же файлы, правка подписи исключает повторную загрузку', async () => {
+  const f = await fixture()
+  assert.equal(plannedUploads(f.initial.job.body).length, 6)
+  const common = await execute(f.initial.job, f.io)
+  f.local.blocks[0].caption = 'Новая подпись'
+  const edit = await planTransfer({ editor: f.editor, kind: 'sync', common, local: f.local })
+  assert.equal(edit.ready, true)
+  assert.deepEqual(plannedUploads(edit.job.body), [])
+  const before = Object.keys(f.data.files)
+  f.io.asset = async () => assert.fail('При правке подписи не запрашиваем файл')
+  await execute(edit.job, f.io)
+  assert.deepEqual(Object.keys(f.data.files), before)
+  assert.equal(f.data.rows[0].caption, 'Новая подпись')
 })
