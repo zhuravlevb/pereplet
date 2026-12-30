@@ -6,6 +6,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+from artwork import picture
 from test_http import client, serve
 
 from pereplet import portable
@@ -26,7 +27,7 @@ def pack(entries, wrapper=""):
 
 def snapshot():
     return {
-        "project.json": json.dumps({"version": 1, "title": "Проверка", "cover": "Экран.png"}).encode(),
+        "project.json": json.dumps({"version": 1, "title": "Проверка", "cover": "Обложка.jpg"}).encode(),
         "blocks.json": json.dumps(
             [
                 {"id": "keep-9", "type": "heading", "text": "Афиша"},
@@ -34,6 +35,7 @@ def snapshot():
             ]
         ).encode(),
         "sources/Заметки.txt": "Первые наброски".encode(),
+        "assets/originals/Обложка.jpg": picture(),
         "assets/originals/Экран.png": (ROOT / "examples/field.png").read_bytes(),
     }
 
@@ -185,11 +187,11 @@ def test_current_export_has_no_deleted_content_and_cannot_bypass_dirty_check(stu
 def test_macos_names_keep_text_and_originals_in_zip_and_folder(studio):
     import unicodedata
 
-    name = "Мой разворот..png"
+    name = "Мой разворот..jpg"
     decomposed = unicodedata.normalize("NFD", name)
     assert name != decomposed
     author_caption = "Мои\u0306 макет  "
-    raw = (ROOT / "examples/field.png").read_bytes()
+    raw = picture()
     meta = {"version": 1, "title": "Разворот", "cover": decomposed}
     blocks = [{"type": "image", "files": [decomposed], "caption": author_caption}]
     files = {

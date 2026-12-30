@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 from starlette.datastructures import Headers, MutableHeaders
 
+from . import appearance
 from .browser import Browser
 from .config import EXTENSION_ORIGIN, Settings
 from .contracts import (
@@ -181,6 +182,8 @@ def create_app(settings: Settings | None = None):
             "browser_mode": settings.worker,
             "libraries": studio.list_libraries(),
             "host_opener": False,
+            "cover": appearance.COVER,
+            "background": appearance.BACKGROUND,
         }
 
     @app.get("/api/projects")
@@ -192,7 +195,14 @@ def create_app(settings: Settings | None = None):
 
     @app.post(base + "/projects")
     def create(lid: str, data: Create):
-        return studio.create(lid, data.title, blocks=clean_blocks(data.blocks), references=data.references)
+        return studio.create(
+            lid,
+            data.title,
+            blocks=clean_blocks(data.blocks),
+            references=data.references,
+            background=data.background,
+            cover=data.cover,
+        )
 
     @app.post(base + "/demo")
     def sample(lid: str):
@@ -220,6 +230,8 @@ def create_app(settings: Settings | None = None):
             payload.title,
             blocks=clean_blocks(payload.blocks),
             references=payload.references,
+            background=payload.background,
+            cover=payload.cover,
             assets=uploads(images),
             received=received,
             pid=project_id,
@@ -257,6 +269,9 @@ def create_app(settings: Settings | None = None):
             title=change.title,
             blocks=clean_blocks(change.blocks),
             references=change.references,
+            background=change.background,
+            cover=change.cover,
+            replace_cover=change.replace_cover,
             assets=uploads(images),
             received=received,
             message=change.message,

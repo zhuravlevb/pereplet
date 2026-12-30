@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import functools
+import json
 from typing import Annotated
 
 import anyio
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ImageContent, TextContent
 from pydantic import Field
 
-from . import model
+from . import appearance, media, model
 from .config import Settings
-from .contracts import Block, Revision, Title, Version, clean_blocks
-from .paths import Problem, require
+from .contracts import Block, Color, Revision, Title, Version, clean_blocks
+from .paths import Problem, image_name, require
 from .projects import Studio
 
 
@@ -24,7 +28,7 @@ def summary(doc):
 def create_mcp(studio: Studio, settings: Settings, browser):
     server = FastMCP(
         "Pereplet",
-        instructions="Work locally. Call get_status before editing, validate_project, then save_version with exact paths. The user controls all HSE Design actions in the extension.",
+        instructions="Work locally. Call get_status before editing. For a new presentation, use the author's cover or design one. Attach it with upload_cover (JPEG, 1140 × 1600). Set the page color with set_background. Run validate_project and save_version with your own paths. Only the user can transfer work to HSE Design in the extension.",
         streamable_http_path="/mcp",
         json_response=True,
         stateless_http=True,
@@ -57,6 +61,8 @@ def create_mcp(studio: Studio, settings: Settings, browser):
             browser_mode=settings.worker,
             site_operations=False,
             local_only=True,
+            cover=appearance.COVER,
+            background=appearance.BACKGROUND,
         )
 
     @expose
@@ -71,10 +77,11 @@ def create_mcp(studio: Studio, settings: Settings, browser):
 
     @expose
     def create_project(
-        library_id: str, title: Title, references: list[str] | None = None
+        library_id: str, title: Title, references: list[str] | None = None, background: Color | None = None
     ) -> dict[str, object]:
-        """Create a blank independent folder. Optional user-provided http(s) links are recorded, not fetched."""
-        return summary(studio.create(library_id, title, references=references))
+        """Create an independent folder. Save links without opening them. Call get_status, then upload_cover with the author's JPEG or one you design for this project."""
+        doc = studio.create(library_id, title, references=references, background=background)
+        return {**summary(doc), "cover_requirements": appearance.COVER}
 
     @expose
     def get_project(library_id: str, project_id: str, version: Version | None = None) -> dict[str, object]:
@@ -92,6 +99,8 @@ def create_mcp(studio: Studio, settings: Settings, browser):
             "long_side": 5262,
             "short_side": 3720,
             "min_ratio": 0.6,
+            "cover": appearance.COVER,
+            "background": appearance.BACKGROUND,
         }
 
     @expose
@@ -129,6 +138,77 @@ def create_mcp(studio: Studio, settings: Settings, browser):
         return studio.get(library_id, project_id)["validation"]["assets"]
 
     @expose
+    def upload_cover(
+        library_id: str,
+        project_id: str,
+        expected_revision: Revision,
+        base_revision: Revision,
+        name: str,
+        image_base64: str | None = None,
+        replace_existing: bool = False,
+    ) -> dict[str, object]:
+        """Attach a local 1140 × 1600 JPEG to the project. Give the filename in assets/originals or send raw JPEG as base64 from a file-capable client. Never paste media into chat. Only replace an existing cover with the author's consent. Use a new filename. No website request."""
+        name = image_name(name)
+        require(name.lower().endswith((".jpeg", ".jpg")), appearance.COVER_ERROR, "cover_format")
+        assets = None
+        if image_base64 is not None:
+            limit = media.MAX_TRANSFER
+            require(
+                len(image_base64) <= 4 * ((limit + 2) // 3),
+                "Для загрузки через MCP нужен JPEG до 16 МиБ.",
+                "weight",
+            )
+            try:
+                data = base64.b64decode(image_base64, validate=True)
+            except (ValueError, binascii.Error):
+                raise Problem(
+                    "Не удалось прочитать обложку. Передайте JPEG в base64 без префикса.", "cover_format"
+                ) from None
+            require(len(data) <= limit, "Для загрузки через MCP нужен JPEG до 16 МиБ.", "weight")
+            assets = {name: data}
+        return summary(
+            studio.update(
+                library_id,
+                project_id,
+                expected_revision,
+                baseline=base_revision,
+                cover=name,
+                assets=assets,
+                replace_cover=replace_existing,
+            )
+        )
+
+    @expose
+    def preview_cover(library_id: str, project_id: str, version: Version | None = None):
+        """Inspect the cover and a small JPEG preview. No browser required."""
+        doc = studio.get(library_id, project_id, version)
+        cover = doc["validation"]["cover"]
+        require(cover and cover["valid"], "Добавьте обложку в формате JPEG 1140 × 1600.", "missing_cover")
+        data, _ = studio.file(library_id, project_id, cover["name"], version, revision=doc["revision"])
+        image = base64.b64encode(appearance.thumbnail(data)).decode("ascii")
+        return [
+            TextContent(
+                type="text", text=json.dumps({**cover, "revision": doc["revision"]}, ensure_ascii=False)
+            ),
+            ImageContent(type="image", data=image, mimeType="image/jpeg"),
+        ]
+
+    @expose
+    def set_background(
+        library_id: str,
+        project_id: str,
+        expected_revision: Revision,
+        base_revision: Revision,
+        background: Color,
+    ) -> dict[str, object]:
+        """Set the local presentation background (#RRGGBB). This leaves images, colored blocks and the app theme untouched."""
+        return summary(
+            studio.update(
+                library_id, project_id, expected_revision, background=background, baseline=base_revision
+            )
+        )
+
+    @expose
     def register_assets(
         library_id: str, project_id: str, expected_revision: Revision, names: list[str]
     ) -> dict[str, object]:
@@ -156,6 +236,8 @@ def create_mcp(studio: Studio, settings: Settings, browser):
         doc = studio.get(library_id, project_id, version)
         return dict(
             title=doc["meta"]["title"],
+            background=doc["meta"].get("background"),
+            cover=doc["validation"]["cover"],
             validation=doc["validation"],
             version=version,
             blocks=[dict(id=b["id"], type=b.get("type"), anchor=b.get("anchor")) for b in doc["blocks"]],

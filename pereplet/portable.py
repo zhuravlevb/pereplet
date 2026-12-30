@@ -305,9 +305,12 @@ def complete_snapshot(files):
         if with_ids != blocks:
             files["blocks.json"] = as_json(with_ids)
     check_files(files)
-    meta, _ = model.parse(files)
-    if "cover" in meta and (name := media.image_name(meta["cover"])) != meta["cover"]:
-        files["project.json"] = as_json({**meta, "cover": name})
+    meta = from_json(files["project.json"], "project.json")
+    if isinstance(meta, dict) and "cover" in meta:
+        name = media.image_name(meta["cover"])
+        if name != meta["cover"]:
+            files["project.json"] = as_json({**meta, "cover": name})
+    model.parse(files)
     missing = []
     supplied = media.catalogue(files)
     case_check(supplied)

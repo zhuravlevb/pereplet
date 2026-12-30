@@ -11,7 +11,7 @@ from typing import Callable
 
 from filelock import FileLock, Timeout
 
-from . import media, model
+from . import appearance, media, model
 from .history import DIRTY, STALE, History, check_files, differences, no_secrets
 from .journal import Journal
 from .paths import (
@@ -200,8 +200,14 @@ class Studio:
         received=False,
         sources=None,
         pid=None,
+        background=None,
+        cover=None,
     ):
-        files = model.materialize(title, blocks or [], references=references)
+        files = model.materialize(
+            title, blocks or [], references=references, background=background, cover=cover
+        )
+        if cover and assets and cover in assets:
+            appearance.jpeg(cover, assets[cover], transport=False)
         if assets:
             for name, data in assets.items():
                 files[media.ORIGINAL + image_name(name)] = data
@@ -287,6 +293,9 @@ class Studio:
         message=None,
         received=False,
         baseline=None,
+        background=None,
+        cover=None,
+        replace_cover=False,
     ):
         """Apply one edit. The UI saves it immediately. Agents group edits until save_version."""
         with self.project(lid, pid) as h:
@@ -294,17 +303,44 @@ class Studio:
             state.expect(revision, clean=bool(message) and not optimize)
             files = state.files.copy()
             meta, _ = model.parse(files)
-            if title is not None or references is not None:
+            original_cover = meta.get("cover")
+            if any(item is not None for item in (title, references, background, cover)):
                 if title is not None:
                     meta["title"] = title
                 if references is not None:
                     meta["references"] = references
+                if background is not None:
+                    if background == "":
+                        meta.pop("background", None)
+                    else:
+                        meta["background"] = appearance.color(background)
+                if cover is not None:
+                    require(
+                        (replace_cover and not received)
+                        or (not meta.get("cover") or meta["cover"] == cover),
+                        "У проекта уже есть обложка. Сначала согласуйте замену с автором.",
+                        "existing_cover",
+                        409,
+                    )
+                    if cover == "":
+                        meta.pop("cover", None)
+                    else:
+                        meta["cover"] = image_name(cover)
                 files["project.json"] = as_json(meta)
             if blocks is not None:
                 files["blocks.json"] = as_json(model.with_ids(blocks))
             if assets:
                 for name, data in assets.items():
-                    original = media.ORIGINAL + image_name(name)
+                    name = image_name(name)
+                    original = media.ORIGINAL + name
+                    if name == original_cover or name == meta.get("cover"):
+                        require(
+                            original not in files,
+                            "Это имя уже занято. Переименуйте файл, чтобы сохранить оригинал обложки.",
+                            "collision",
+                            409,
+                        )
+                        appearance.jpeg(name, data, transport=False)
                     require(
                         not received or original not in files,
                         "Для изображения из редактора требуется свободное имя",
@@ -313,6 +349,15 @@ class Studio:
                     )
                     files[original] = data
                 media.register(files, list(assets), received=received)
+            if cover and not assets:
+                # Attaching an author's original can prepare the missing derivative
+                # in the same edit, without asking the agent to read the bytes.
+                name = image_name(cover)
+                original = files.get(media.ORIGINAL + name)
+                require(original, f"Скопируйте {name} в assets/originals.", "missing_cover")
+                appearance.jpeg(name, original, transport=False)
+                if "error" in media.describe(files, [name])[0]:
+                    media.register(files, [name])
             if added:
                 media.register(files, added, optimize=False)
             if optimize:

@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator
 
-from . import media
+from . import appearance, media
 from .paths import (
     ATTRIBUTES,
     MIB,
@@ -119,12 +119,14 @@ def parse(files: dict[str, bytes]):
     require(
         isinstance(meta, dict)
         and meta.get("version") == 1
-        and set(meta) <= {"version", "title", "cover", "references"},
+        and set(meta) <= {"version", "title", "cover", "background", "references"},
         "Проверьте поля project.json",
     )
     require(isinstance(meta.get("title"), str), "Нужно название")
     if "cover" in meta:
-        image_name(meta["cover"])
+        require(image_name(meta["cover"]) == meta["cover"], "Проверьте имя обложки", "path")
+    if "background" in meta:
+        appearance.color(meta["background"])
     refs = meta.get("references", [])
     require(isinstance(refs, list) and len(refs) <= 100, "Нужен список предоставленных источников")
     for ref in refs:
@@ -149,12 +151,14 @@ def parse(files: dict[str, bytes]):
     return meta, blocks
 
 
-def materialize(title: str, blocks: list, references=None, cover=None):
+def materialize(title: str, blocks: list, references=None, cover=None, background=None):
     meta = {"version": 1, "title": title}
     if references:
         meta["references"] = references
     if cover:
-        meta["cover"] = cover
+        meta["cover"] = image_name(cover)
+    if background is not None:
+        meta["background"] = appearance.color(background)
     return {
         "project.json": as_json(meta),
         "blocks.json": as_json(with_ids(blocks)),
@@ -186,13 +190,21 @@ def validate(files: dict[str, bytes], *, include_unused=False):
         except Problem as ex:
             issues.append(dict(block=i, message=str(ex), code=ex.code))
     names = list(refs)
+    if "cover" in meta:
+        names.append(meta["cover"])
     if include_unused:
         names += sorted(n[len(media.ORIGINAL) :] for n in files if n.startswith(media.ORIGINAL))
     assets = media.describe(files, names)
+    cover = None
     total = source_total = 0
     for item in assets:
         positions = refs.get(item["name"], [])
-        item["uses"] = len(positions)
+        item["is_cover"] = item["name"] == meta.get("cover")
+        item["uses"] = len(positions) + int(item["is_cover"])
+        if item["is_cover"]:
+            cover = appearance.inspect_cover(files, item["name"], item)
+            if not cover["valid"]:
+                issues.append(dict(field="cover", message=cover["error"], code=cover["code"]))
         if "error" in item:
             issues.extend(
                 dict(block=i, message=item["error"], code=item["code"]) for i in sorted(set(positions))
@@ -206,6 +218,8 @@ def validate(files: dict[str, bytes], *, include_unused=False):
         bytes=total,
         original_bytes=source_total,
         uploads=sum(map(len, refs.values())),
+        cover=cover,
+        background=meta.get("background"),
         blocks=len(blocks),
         visual_checked=False,
     )
@@ -264,7 +278,9 @@ def compare(left: dict[str, bytes], right: dict[str, bytes]):
                     new_index=after.index(bid) if y else None,
                 )
             )
+    old_style, new_style = appearance.snapshot(left, a), appearance.snapshot(right, b)
     return dict(
+        appearance={"before": old_style, "after": new_style} if old_style != new_style else None,
         before=a["title"],
         after=b["title"],
         changes=changes,
