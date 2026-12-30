@@ -1,4 +1,4 @@
-import { as64 } from './merge.mjs'
+import { as64 } from './bytes.mjs'
 import { check } from './model.mjs'
 
 const origin = 'http://127.0.0.1:8765/api'
@@ -112,7 +112,8 @@ export function transport(editor, progress, stop) {
         { library_id: job.library, project_id: job.project, version: job.head },
         name,
       )
-      return { mime: blob.type, name, base64: as64(new Uint8Array(await blob.arrayBuffer())) }
+      const data = new Uint8Array(await blob.arrayBuffer())
+      return { mime: blob.type, name, ...(editor.model ? { base64: as64(data) } : { data }) }
     },
     saveLocal: async (job, doc, assets) => {
       if (job.kind === 'pull')

@@ -2,7 +2,7 @@
 // Preserve existing artwork. A new push may fill empty settings. Sync never
 // replaces or removes them. Keep file data and source URLs out of receipts.
 import { check } from './model.mjs'
-import { hash, from64 } from './merge.mjs'
+import { hash, fileBytes } from './bytes.mjs'
 import { blank, coverBytes, diskAppearance, validateAppearance } from './model-appearance.mjs'
 
 export function allowSiteOp(job, op) {
@@ -39,7 +39,7 @@ export async function planSiteAppearance(job, local, editor, { cover, background
     for (let i = 0; i < Math.min(6, card.jpegCount); i++) {
       try {
         const file = await editor.send({ op: 'media', cover: true, coverIndex: i, stamp: b.expected.stamp })
-        const digest = await hash(from64(file.base64))
+        const digest = await hash(fileBytes(file))
         await coverBytes(file, digest)
         value.cover = digest
         op.name = 'cover-' + digest.slice(0, 16) + '.jpg'

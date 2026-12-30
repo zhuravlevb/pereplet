@@ -6,6 +6,7 @@ import {
   checkSiteAppearance,
   sendSiteAppearance,
 } from './site-appearance.mjs'
+import { fileBytes } from './bytes.mjs'
 import { check, measure } from './model.mjs'
 import { planTypography, printVersion, restoreSpelling, typesetText } from './typesetter.mjs'
 import {
@@ -18,7 +19,6 @@ import {
 } from './model-appearance.mjs'
 import {
   differences,
-  from64,
   hash,
   legacy,
   merge,
@@ -274,7 +274,7 @@ async function acceptRemote(body, actual, editor) {
       const expected = body.files[pending.ids[i]]
       check(expected && !Object.hasOwn(body.files, id), 'uncertain')
       const file = await editor.send({ op: 'media', fileId: id, stamp: actual.stamp })
-      const data = from64(file.base64)
+      const data = fileBytes(file)
       check(
         measure(expected.name, data).mime === file.mime && (await hash(data)) === expected.hash,
         'uncertain',
@@ -312,7 +312,7 @@ export async function fetchAttachment(job, io, stamp, id, info) {
   const file = info.fromVersion
     ? await io.asset({ ...job, head: info.fromVersion.version }, info.fromVersion.name)
     : await io.editor.send({ op: 'media', fileId: id, stamp })
-  const data = from64(file.base64)
+  const data = fileBytes(file)
   measure(info.name, data)
   check((await hash(data)) === info.hash, 'stale')
   return new Blob([data], { type: file.mime })
@@ -475,7 +475,7 @@ export async function execute(job, io) {
             continue
           }
           const file = await io.asset(job, name)
-          const data = from64(file.base64)
+          const data = fileBytes(file)
           measure(name, data)
           check((await hash(data)) === target.media[i], 'stale')
           await before({ action: 'upload', name })

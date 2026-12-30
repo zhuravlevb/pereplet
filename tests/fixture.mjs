@@ -77,6 +77,7 @@ export function fixture(opts={}){
     const events={}
     return {uppy:{on(k,cb){events[k]=cb},close(){log.push('close')}},
       upload(f){assert.ok(f instanceof File);assert.ok((opts.mimeTypes||['image/png']).includes(f.type))
+        opts.onUpload?.(f)
         uploads.push(f.name)
         if(opts.uploadError) return events['upload-error']()
         done('file'+uploads.length)

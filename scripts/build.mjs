@@ -91,7 +91,7 @@ await build({
   minify: true,
   outfile: dest + 'mesh.js',
 })
-const files = ['index.html', 'start.js', 'binding.mjs', 'app.css', 'editor.mjs']
+const files = ['index.html', 'start.js', 'binding.mjs', 'bytes.mjs', 'app.css', 'editor.mjs']
 for (const name of files) fs.copyFileSync('extension/' + name, dest + name)
 files.push('mesh.js')
 const key = read('extension/public-key.txt').trim()

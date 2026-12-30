@@ -557,7 +557,7 @@ export function inEditor(job, realm = globalThis) {
   async function submit() {
     const { location, document, localStorage } = realm
     const reading = job.op === 'snapshot' || job.op === 'media'
-    const article = reading && job.article === true
+    const article = (reading || job.op === 'take' || job.op === 'discard') && job.article === true
     const id = job.project
     function guard() {
       must(
@@ -574,8 +574,121 @@ export function inEditor(job, realm = globalThis) {
           'Откройте редактируемый лонгрид и дождитесь его загрузки.',
         )
     }
+    // Only the local bytes selected for this tab cross this bridge. A buffer
+    // lives in the current document, is consumed once and expires on idle.
+    // No API key, account details, handles to the uploader or URLs enter it.
+    const partSize = 3 * 1024 * 1024
+    const slot = Symbol.for('pereplet.media.parts.v1')
+    const validToken = (value) =>
+      typeof value === 'string' && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(value)
+    function remove(token) {
+      const pool = realm[slot]
+      if (!pool?.has(token)) return
+      clearTimeout(pool.get(token).timer)
+      pool.delete(token)
+      if (!pool.size) delete realm[slot]
+    }
+    function refresh(token, item) {
+      clearTimeout(item.timer)
+      item.timer = setTimeout(() => remove(token), 120000)
+      item.timer.unref?.()
+    }
+    function begin(token, mode, bytes) {
+      must(validToken(token), problem)
+      const pool = (realm[slot] ??= new Map())
+      must(!pool.has(token) && pool.size < 2, problem)
+      const item = { id, article, mode, bytes, offset: 0 }
+      pool.set(token, item)
+      refresh(token, item)
+      return item
+    }
+    function getBuffer(token, mode, offset) {
+      const item = validToken(token) && realm[slot]?.get(token)
+      must(
+        item && item.id === id && item.article === article && item.mode === mode && item.offset === offset,
+        conflict,
+      )
+      return item
+    }
+    async function digestOf(bytes) {
+      const digest = await crypto.subtle.digest('SHA-256', bytes)
+      return Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, '0')).join('')
+    }
+    function encodeSlice(bytes) {
+      if (bytes.toBase64) return bytes.toBase64()
+      const out = []
+      const length = 3 * 8192
+      for (let i = 0; i < bytes.length; i += length)
+        out.push(btoa(String.fromCharCode(...bytes.subarray(i, i + length))))
+      return out.join('')
+    }
+    function decodeSlice(value) {
+      if (Uint8Array.fromBase64) return Uint8Array.fromBase64(value)
+      const bin = atob(value),
+        bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      return bytes
+    }
+    function fragment() {
+      const { op, token, offset, size, base64 } = job
+      must(validToken(token), problem)
+      if (op === 'discard') {
+        remove(token)
+        return { ok: true }
+      }
+      must(Number.isInteger(offset) && offset >= 0 && offset % partSize === 0, problem)
+      if (op === 'take') {
+        const item = getBuffer(token, 'read', offset)
+        const bytes = item.bytes.subarray(offset, offset + partSize)
+        must(bytes.length, problem)
+        item.offset += bytes.length
+        if (item.offset === item.bytes.length) remove(token)
+        else refresh(token, item)
+        return { ok: true, offset, base64: encodeSlice(bytes) }
+      }
+      must(
+        !article &&
+          Number.isInteger(size) &&
+          size > partSize &&
+          size <= 128 * 1024 * 1024 &&
+          typeof base64 === 'string' &&
+          base64.length <= (4 * partSize) / 3,
+        problem,
+      )
+      const bytes = decodeSlice(base64)
+      must(bytes.length === Math.min(size - offset, partSize), problem)
+      const item = offset ? getBuffer(token, 'write', offset) : begin(token, 'write', new Uint8Array(size))
+      must(item.bytes.length === size, problem)
+      item.bytes.set(bytes, offset)
+      item.offset += bytes.length
+      refresh(token, item)
+      return { ok: true, offset: item.offset }
+    }
+    async function uploadBytes(file) {
+      const { name, mime, base64, token, size, digest } = file
+      const cap = (mime?.startsWith('image/') ? 16 : 128) * 1024 * 1024
+      must(validFile(name, mime), 'Проверьте размер и формат файла.')
+      if (token) {
+        const item = getBuffer(token, 'write', size)
+        remove(token)
+        must(
+          !base64 &&
+            item.bytes.length === size &&
+            size <= cap &&
+            /^[a-f\d]{64}$/.test(digest) &&
+            (await digestOf(item.bytes)) === digest,
+          conflict,
+        )
+        return item.bytes
+      }
+      must(typeof base64 === 'string' && base64.length <= 4 * Math.ceil(cap / 3), problem)
+      const bytes = decodeSlice(base64)
+      must(bytes.length > 0 && bytes.length <= cap, problem)
+      return bytes
+    }
     try {
       guard()
+      if (['stage', 'take', 'discard'].includes(job.op)) return fragment()
       must(
         reading || ['inspect', 'upload', 'append', 'verify', 'cover', 'background'].includes(job.op),
         'Такой операции нет.',
@@ -921,10 +1034,14 @@ export function inEditor(job, realm = globalThis) {
             ? { refs: [coverRefs(project)[job.coverIndex]] }
             : rows.flatMap(sources).find((a) => a.key === job.fileId)
           const { bytes, mime } = await downloaded(item)
-          let binary = ''
-          for (let i = 0; i < bytes.length; i += 16384)
-            binary += String.fromCharCode(...bytes.subarray(i, i + 16384))
-          return { ok: true, base64: btoa(binary), mime }
+          guard()
+          if (job.token && bytes.length > partSize) {
+            const digest = await digestOf(bytes)
+            guard()
+            begin(job.token, 'read', bytes)
+            return { ok: true, fragmented: true, size: bytes.length, mime, digest }
+          }
+          return { ok: true, base64: encodeSlice(bytes), mime }
         }
         let writable = false
         if (!article && project.status === 0) {
@@ -968,17 +1085,10 @@ export function inEditor(job, realm = globalThis) {
       guard()
       if (['cover', 'background'].includes(job.op)) return await changeSetting()
       if (job.op === 'upload') {
-        const { mime, name, base64 } = job.file
+        const { mime, name } = job.file
         if (job.cover) must(card.canCover && mime === 'image/jpeg', conflict)
-        const cap = (mime?.startsWith('image/') ? 16 : 128) * 1024 * 1024
-        must(
-          validFile(name, mime) && typeof base64 === 'string' && base64.length <= 4 * Math.ceil(cap / 3),
-          'Проверьте размер и формат файла.',
-        )
-        const bin = atob(base64)
-        must(bin.length > 0 && bin.length <= cap, problem)
-        const bytes = new Uint8Array(bin.length)
-        for (let i = 0; i < bytes.length; i++) bytes[i] = bin.charCodeAt(i)
+        const bytes = await uploadBytes(job.file)
+        guard()
         const file = new File([bytes], name, { type: mime })
         let uploader
         const host = document.createElement('div')

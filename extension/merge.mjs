@@ -2,6 +2,8 @@
 // verified common base. Never infer identity from array position or the text.
 import { normalize, check, measure } from './model.mjs'
 import { defaultColor, detailsOf, nativeBlock, ordered, readFields } from './post.mjs'
+import { fileBytes, hash } from './bytes.mjs'
+export { hash, from64, as64 } from './bytes.mjs'
 import { binaryMimes } from './contracts.mjs'
 export { nativeBlock } from './post.mjs'
 
@@ -76,18 +78,6 @@ export function rowMatches(row, b, ids) {
     JSON.stringify(ids) === JSON.stringify(row.attachments)
   )
 }
-export function from64(value) {
-  return Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
-}
-export function as64(bytes) {
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384))
-  return btoa(binary)
-}
-export async function hash(bytes) {
-  const result = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(result), (v) => v.toString(16).padStart(2, '0')).join('')
-}
 export async function readRemote(snapshot, common, editor) {
   const ids = new Map(Object.entries(common?.ids || {}).map(([k, v]) => [v, k]))
   check(ids.size === Object.keys(common?.ids || {}).length, 'ambiguous')
@@ -110,7 +100,7 @@ export async function readRemote(snapshot, common, editor) {
           check(fileId, 'missingMedia')
           if (!files.has(fileId)) {
             const file = await editor.send({ op: 'media', fileId, stamp: snapshot.stamp })
-            const bytes = from64(file.base64)
+            const bytes = fileBytes(file)
             const suffix =
               { 'image/png': 'png', 'image/gif': 'gif', 'image/jpeg': 'jpg' }[file.mime] ||
               Object.keys(binaryMimes).find((ext) => binaryMimes[ext] === file.mime)

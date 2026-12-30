@@ -2,7 +2,7 @@
 // Receipts store the two values and a file name. Bytes stay in the model or
 // the pinned Git version. No guessed website field or endpoint is involved.
 import { check, measure } from './model.mjs'
-import { from64, hash } from './merge.mjs'
+import { hash, fileBytes } from './bytes.mjs'
 
 const fields = ['cover', 'background']
 export const blank = Object.freeze({ cover: null, background: null })
@@ -19,8 +19,11 @@ export function validateAppearance(value) {
   check(value.background === null || /^#[a-f\d]{6}$/i.test(value.background), 'background')
 }
 export async function coverBytes(file, digest) {
-  check(file?.mime === 'image/jpeg' && typeof file.base64 === 'string', 'cover_format')
-  const data = from64(file.base64)
+  check(
+    file?.mime === 'image/jpeg' && (typeof file.base64 === 'string' || file.data instanceof Uint8Array),
+    'cover_format',
+  )
+  const data = fileBytes(file)
   const { width, height, mime } = measure('cover.jpg', data)
   check(mime === file.mime && width === 1140 && height === 1600, 'cover_size')
   check((await hash(data)) === digest, 'stale')
