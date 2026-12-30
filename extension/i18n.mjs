@@ -36,10 +36,23 @@ export function bytes(size) {
 export const blockLabel = (type) =>
   ({
     text: t('Текст', 'Text'),
+    medium: t('Средний текст', 'Medium text'),
     heading: t('Заголовок', 'Heading'),
+    quote: t('Цитата', 'Quote'),
     image: t('Изображение', 'Image'),
     pair: t('Два изображения', 'Image pair'),
     slider: t('Галерея', 'Gallery'),
+    audio: t('Аудио', 'Audio'),
+    video: t('Видео', 'Video'),
+    projects: t('Проекты', 'Projects'),
+    infographic: t('Инфографика', 'Chart'),
+    card: t('Карточка', 'Card'),
+    products: t('Товары', 'Products'),
+    link: t('Ссылка', 'Link'),
+    dual_greeting: t('Ссылка с изображением', 'Image link'),
+    questionnaire: t('Опрос', 'Survey'),
+    socials: t('Соцсети', 'Social links'),
+    model: t('3D-модель', '3D model'),
   })[type] || t('Неизвестный блок', 'Unknown block')
 
 export const labels = (key) =>
@@ -273,7 +286,17 @@ export function explain(err) {
       'У презентации уже есть обложка. Выберите «Заменить обложку».',
       'This presentation already has a cover. Choose Replace cover.',
     ),
-    missing_media: t('Добавьте недостающее изображение.', 'Add the missing image.'),
+    missing_media: t('Добавьте недостающий файл.', 'Add the missing file.'),
+    modelEndpoint: t(
+      'Редактор не подтвердил адрес сервиса 3D. Откройте карточку проекта заново.',
+      'Cannot verify the 3D service. Reopen the project.',
+    ),
+    player: t('Проверьте ссылку на проигрыватель.', 'Check the player URL.'),
+    audio: t('Проверьте файл MP3 или WAV.', 'Check the MP3 or WAV file.'),
+    model: t('Проверьте файл GLB или FBX.', 'Check the GLB or FBX file.'),
+    chart: t('Проверьте значения в таблице.', 'Check the values in the table.'),
+    single: t('Такой блок уже есть в работе.', 'The project already has a block of this type.'),
+    url: t('Нужен полный адрес HTTPS без пароля.', 'Enter an HTTPS URL without credentials.'),
     collision: t(
       'У файлов совпадают имена. Переименуйте один из них. Одной смены регистра недостаточно.',
       'These file names match. Rename one using more than a change of case.',
@@ -308,6 +331,13 @@ export function explain(err) {
     err?.detail &&
     [
       'invalid',
+      'audio',
+      'chart',
+      'player',
+      'model',
+      'single',
+      'schema',
+      'url',
       'length',
       'text',
       'path',

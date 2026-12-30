@@ -11,6 +11,6 @@
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": ["http://127.0.0.1/*"],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; connect-src 'self' http://127.0.0.1:8765; script-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+    "extension_pages": "default-src 'self'; connect-src 'self' blob: data: http://127.0.0.1:8765; script-src 'self'; media-src 'self' blob:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
   }
 }

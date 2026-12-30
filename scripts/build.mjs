@@ -14,6 +14,10 @@ fs.mkdirSync(dest, { recursive: true })
 const release = parse('package.json')
 const manifest = parse('extension/manifest.json')
 if (manifest.version !== release.version) throw Error('Manifest version mismatch')
+const previewShapes =
+  'arrow-left arrow-right arrow-up-right audio-lines box circle-play headphones list-checks panels-top-left rectangle-vertical rotate-3d shopping-bag x'.split(
+    ' ',
+  )
 const shapes = `archive-restore arrow-left arrow-left-right arrow-right bold book-open check chevron-down
   chevron-right grip-vertical circle-alert circle-check circle-dashed circle-dot copy ellipsis external-link
   download eye file-archive file-plus-2 files folder folder-down folder-input folder-open git-commit-horizontal
@@ -70,7 +74,7 @@ await build({
     js: `document.head.appendChild(document.createElement('style')).textContent=${JSON.stringify(standaloneFonts)};`,
   },
   entryPoints: ['extension/preview.mjs'],
-  plugins: [embed(['arrow-left', 'arrow-right'])],
+  plugins: [embed(previewShapes)],
   outfile: 'dist/renderer/preview.js',
 })
 if (process.argv.includes('--preview')) process.exit(0)
@@ -78,11 +82,18 @@ await build({
   ...shared,
   entryPoints: ['extension/app.mjs'],
   external: ['./editor.mjs'],
-  plugins: [embed(shapes)],
+  plugins: [embed([...new Set([...shapes, ...previewShapes])])],
   outfile: dest + 'app.js',
+})
+await build({
+  ...shared,
+  entryPoints: ['extension/mesh.mjs'],
+  minify: true,
+  outfile: dest + 'mesh.js',
 })
 const files = ['index.html', 'start.js', 'binding.mjs', 'app.css', 'editor.mjs']
 for (const name of files) fs.copyFileSync('extension/' + name, dest + name)
+files.push('mesh.js')
 const key = read('extension/public-key.txt').trim()
 write(dest + 'manifest.json', JSON.stringify({ ...manifest, key }, null, 2))
 for (const [lang, action, description] of [
@@ -127,7 +138,7 @@ write(
     'Pereplet ' + release.version,
     'HSE Design Agents · https://github.com/zhuravlevb/hsedesign-agents · a07ed8f',
     'Typograf\n' + read('node_modules/typograf/LICENSE.md'),
-    ...['lucide-static', '@fontsource-variable/inter', 'lit-html', 'fflate'].map(
+    ...['lucide-static', '@fontsource-variable/inter', 'lit-html', 'fflate', 'three'].map(
       (pkg) => pkg + '\n' + read('node_modules/' + pkg + '/LICENSE'),
     ),
   ].join('\n\n'),

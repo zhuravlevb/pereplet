@@ -251,7 +251,7 @@ export async function loadImages(doc) {
         const blob = await api.media(doc, asset.name, !asset.error)
         images.set(asset.name, urlOf(blob))
       } catch (e) {
-        if (!['missing_media', 'image', 'weight', 'dimensions'].includes(e.message)) throw e
+        if (!['missing_media', 'image', 'model', 'audio', 'weight', 'dimensions'].includes(e.message)) throw e
       }
     }
   }

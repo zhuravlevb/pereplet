@@ -4,6 +4,7 @@ import { richParts, foreground } from './model.mjs'
 import { icon } from './icons.mjs'
 import css from './preview.css'
 import { printBlock, typesetText } from './typesetter.mjs'
+import { extended } from './rich-blocks.mjs'
 
 function node(tag, text, cls) {
   const element = document.createElement(tag)
@@ -108,6 +109,8 @@ class Presentation extends HTMLElement {
       !!this.last.compact === compact
     )
       return
+    this.lifetime?.abort()
+    this.lifetime = new AbortController()
     this.last = options
     const paper = node('article', undefined, compact ? 'compact' : '')
     setPaper(paper, doc.background)
@@ -127,7 +130,12 @@ class Presentation extends HTMLElement {
         part.role = 'button'
         part.setAttribute('aria-label', (en ? 'Edit block ' : 'Изменить блок ') + (i + 1))
         part.onclick = (e) => {
-          if (!e.target.closest('button, a')) onBlock(i)
+          // A player can replace its icon during the click. Use the original
+          // event path so this never turns into a second click on the section.
+          if (
+            !e.composedPath().some((node) => node.matches?.('button, a, audio, video, details, .mesh-stage'))
+          )
+            onBlock(i)
         }
         part.onkeydown = (e) => {
           if (e.target === part && ['Enter', ' '].includes(e.key)) {
@@ -171,14 +179,20 @@ class Presentation extends HTMLElement {
           const row = node('div', undefined, b.type)
           b.files.forEach((n) => row.append(pic(n)))
           part.append(row)
-        } else throw Error('unsupported')
-        if (b.caption) part.append(plainNode('figcaption', b.caption, compact ? doc.other?.caption : null))
+        } else part.append(extended(b, { en, pic, images, lifetime: this.lifetime.signal }))
+        if (b.caption && b.type !== 'dual_greeting')
+          part.append(plainNode('figcaption', b.caption, compact ? doc.other?.caption : null))
       } catch {
         part.append(node('div', (en ? 'Check block ' : 'Проверьте блок ') + (i + 1), 'missing'))
       }
       paper.append(part)
     })
     this.shadowRoot.replaceChildren(node('style', css), paper)
+  }
+  disconnectedCallback() {
+    this.lifetime?.abort()
+    this.last = null
+    this.shadowRoot.querySelectorAll('audio').forEach((audio) => audio.pause())
   }
   reveal(index) {
     const target = this.shadowRoot.querySelectorAll('section')[index]
