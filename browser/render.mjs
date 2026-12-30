@@ -80,6 +80,7 @@ async function review(page, ctx, { width, plan, images }, renderer) {
           missing: !!plan.cover && (!cover || cover.naturalWidth !== 1140 || cover.naturalHeight !== 1600),
           coverWidth: cover ? Math.round(cover.getBoundingClientRect().width) : 0,
           titleLeft: Math.round(title.getBoundingClientRect().left),
+          titleInset: Math.round(title.getBoundingClientRect().top - opening.getBoundingClientRect().top),
           overflow: opening.scrollWidth > opening.clientWidth + 1,
           background: getComputedStyle(root.querySelector('article')).backgroundColor,
         },

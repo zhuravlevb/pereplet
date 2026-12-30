@@ -101,14 +101,17 @@ def check_opening(page):
             await Promise.all([document.fonts.ready, cover.decode(), first.decode()])
             const [a, b, t] = [cover, first, el.querySelector('h1')].map(e => e.getBoundingClientRect())
             return {
-                width: b.width, left: a.left - b.left, top: a.top - t.top, ratio: a.width / b.width,
+                width: b.width, left: a.left - b.left, inset: t.top - a.top, ratio: a.width / b.width,
                 portrait: a.width / a.height, gap: (b.top - a.bottom) / b.width,
                 gutter: (t.left - a.right) / b.width, pixels: [cover.naturalWidth, cover.naturalHeight],
             }
         }"""
     )
     assert layout["pixels"] == [1140, 1600]
-    assert abs(layout["left"]) < 1 and abs(layout["top"]) < 1
+    assert abs(layout["left"]) < 1
+    # Extra title space requested after matching the platform proportions.
+    inset = max(12, min(40, layout["width"] / 0.9844 * 0.021))
+    assert abs(layout["inset"] - inset) < 1
     assert abs(layout["portrait"] - 1140 / 1600) < 0.001
     assert abs(layout["ratio"] - 815 / 1676) < 0.001
     assert abs(layout["gap"] - 90 / 1676) < 0.001

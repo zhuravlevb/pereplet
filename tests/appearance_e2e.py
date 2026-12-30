@@ -57,6 +57,8 @@ def scenario(page, service, settings):
         size(1440, 1260)
         check_opening(page)
         shot("35-opening-dark")
+        size(390, 844)
+        check_opening(page)
         size(1440, 960)
         btn("Оформление").click()
         with page.expect_download() as downloaded:
