@@ -1,0 +1,25 @@
+{
+  "name": "pereplet",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "npm run build && npm test"
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "dependencies": {
+    "fflate": "0.8.4",
+    "lit-html": "3.3.3"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "6.0.2",
+    "@resvg/resvg-js": "2.6.2",
+    "esbuild": "0.28.2",
+    "lucide-static": "1.97.0",
+    "prettier": "3.10.3"
+  }
+}

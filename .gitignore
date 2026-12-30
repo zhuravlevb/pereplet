@@ -1,0 +1,17 @@
+PEREPLET_CODEX.md
+design/references/
+.env
+.env.*
+!.env.example
+*.local.*
+*.key
+.venv*/
+node_modules/
+__pycache__/
+.coverage*
+*cache/
+*.pyc
+.DS_Store
+dist/
+build/
+test-results/
