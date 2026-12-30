@@ -265,7 +265,11 @@ def test_skill_references_are_installed():
     root = ROOT / "skills/pereplet"
     text = (root / "SKILL.md").read_text()
     assert text.startswith("---\nname: pereplet\n")
-    for name in ("permissions", "editing", "blocks", "examples"):
+    assert all(
+        value in text
+        for value in ("upload_cover", "preview_cover", "set_background", "JPEG", "1140 × 1600")
+    )
+    for name in ("permissions", "editing", "blocks", "examples", "appearance"):
         assert f"(references/{name}.md)" in text and (root / "references" / (name + ".md")).is_file()
     assert all(
         step in text
