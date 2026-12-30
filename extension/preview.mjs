@@ -3,6 +3,7 @@
 import { richParts, foreground } from './model.mjs'
 import { icon } from './icons.mjs'
 import css from './preview.css'
+import { typeset } from './typography.mjs'
 
 function node(tag, text, cls) {
   const element = document.createElement(tag)
@@ -157,6 +158,7 @@ class Presentation extends HTMLElement {
       }
       paper.append(part)
     })
+    typeset(paper)
     this.shadowRoot.replaceChildren(node('style', css), paper)
   }
   reveal(index) {

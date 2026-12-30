@@ -6,6 +6,54 @@ from artwork import picture
 from extension_e2e import EXTENSION_ORIGIN, ROOT, SCREENS, check_opening, expect, inspection_copy, run
 
 
+def typography(page):
+    # Exercise the shipped shadow component, including emphasis across a
+    # word boundary. Check actual line boxes at widths between 320 and 1280.
+    results = page.evaluate(r"""async () => {
+        const host = document.createElement('pereplet-preview')
+        host.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden'
+        const text = 'На <b>площади</b> и <em>в</em> метро<br>Проект <strong>о</strong> городе'
+        const doc={title:'Вывески в городе',blocks:[
+            {type:'text',format:'html',text},
+            {type:'text',text:'От вокзала к парку и до дома.\nВ парке много деревьев.',caption:'Печать на бумаге'}
+        ]}
+        document.body.appendChild(host)
+        try {
+            host.data = {doc,images:new Map()}
+            const root = host.shadowRoot
+            await document.fonts.ready
+            const pairs = [[root.querySelector('h1'),'в'],[root.querySelector('p'),'к'],
+                [root.querySelector('figcaption'),'на']]
+            let checked = 0
+            for (const width of [320,375,390,480,600,768,960,1042,1280]) {
+                host.style.width=width+'px'
+                for(const [element,word] of pairs) {
+                    const text=element.firstChild
+                    const start=text.data.indexOf(' '+word+'\u00a0')+1
+                    if(start<1)throw Error('Missing binding for '+word)
+                    const box=i=>{
+                        const r=new Range()
+                        r.setStart(text,i)
+                        r.setEnd(text,i+1)
+                        return r.getBoundingClientRect()
+                    }
+                    if(box(start).top!==box(start+word.length+1).top) throw Error('Dangling '+word+' at '+width)
+                    checked++
+                }
+            }
+            return {checked, rich:root.querySelector('.rich').textContent, raw:doc.blocks[0].text===text,
+                    plain:root.querySelector('p').textContent}
+        } finally {host.remove()}
+    }""")
+    assert results["checked"] == 27 and results["raw"]
+    assert results["rich"] == "На\u00a0площади и\u00a0в\u00a0метроПроект о\u00a0городе"
+    assert (
+        results["plain"]
+        == "От\u00a0вокзала к\u00a0парку и\u00a0до\u00a0дома.\nВ\u00a0парке много деревьев."
+    )
+    print("verified wrapping at nine widths, inline emphasis, soft and hard spaces", flush=True)
+
+
 def scenario(page, service, settings):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -50,6 +98,9 @@ def scenario(page, service, settings):
         btn("Подключить").click()
         page.locator(".card-body").filter(has_text="книжной ярмарки").first.click()
         sheet.wait_for()
+        typography(page)
+        assert "для\u00a0книжной" in page.locator(".doc-label h1").text_content()
+        assert "для\u00a0книжной" in sheet.locator("h1").text_content()
         demo = next(p for p in service.projects("works") if "книжной" in p["title"])
         project = "works", demo["project_id"]
         before = service.get(*project)

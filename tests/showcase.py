@@ -32,8 +32,8 @@ URL = "http://127.0.0.1:8765"
 def narrative():
     # Content was written from the two actual source pages, without a separate
     # project brief or a claim that the studio exists.
-    index = (ROOT / "examples/site/index.html").read_text()
-    program = (ROOT / "examples/site/program.html").read_text()
+    index = (ROOT / "examples/site/index.html").read_text().replace("\u00a0", " ")
+    program = (ROOT / "examples/site/program.html").read_text().replace("\u00a0", " ")
     assert "Выбрать занятие" in index and "метки в углах" in index
     assert "Печать в два цвета" in program and "19 мар" in program and "Тираж для друзей" in program
     return [
@@ -41,22 +41,22 @@ def narrative():
         {
             "type": "text",
             "anchor": "Задача",
-            "text": "Как показать ручную печать человеку, который ни разу не держал трафарет? Для учебного сайта я взял один приём из мастерской. На бумагу по очереди ложатся две краски, и там, где они встречаются, появляется третий цвет.",
+            "text": "Как показать ручную печать человеку, который ещё не\u00a0держал трафарет? На\u00a0учебном сайте мастерской «Оттиск» это видно по\u00a0цветку. На\u00a0бумагу ложатся две краски, а\u00a0там, где они пересекаются, появляется третий цвет.",
         },
         {"type": "heading", "anchor": "Плакат", "color": "#ff5522", "text": "Два слоя краски"},
         {
             "type": "text",
-            "text": "У цветка на первом экране два оттиска. Синий слой немного сдвинут и повёрнут относительно оранжевого. Метки в углах показывают, как можно было бы совместить оба рисунка.",
+            "text": "У\u00a0цветка синие и\u00a0оранжевые лепестки. Обычно печатник совмещает слои по\u00a0меткам в\u00a0углах. Здесь синий оттиск чуть повёрнут и\u00a0сдвинут вправо, чтобы были видны оба слоя.",
         },
         {
             "type": "image",
             "anchor": "Программа",
             "files": ["program.png"],
-            "caption": "Три занятия в марте.",
+            "caption": "Три занятия в\u00a0марте.",
         },
         {
             "type": "text",
-            "text": "В расписании тот же приём работает в маленьком масштабе. Кружки, полосы и квадраты помогают отличить друг от друга три занятия. Рядом с каждым названием стоят дата и время.",
+            "text": "В\u00a0расписании у\u00a0каждого занятия свой знак. Для\u00a0занятия по\u00a0печати в\u00a0два цвета это два круга. Для\u00a0«Букв из\u00a0бумаги» — перекрещённые полосы, для\u00a0«Тиража для\u00a0друзей» — два квадрата.",
         },
     ]
 
@@ -181,10 +181,10 @@ async def write_demo(session, lib, origin, report):
         print("Verified", saved["head"][:10], title, flush=True)
         return saved
 
-    await finish("Собраны экраны и рассказ о мастерской", base, state, plan)
+    await finish("Сайт мастерской и обложка", base, state, plan)
     initial = await call("get_status", **project)
     actual = await call("get_blocks", **project)
-    actual[4]["caption"] = "Мартовская программа. Кружки обозначают занятие по печати в два цвета."
+    actual[4]["caption"] = "Первое занятие пройдёт 12 марта. Начало в\u00a018:30."
     saved = await finish("Уточнена подпись к расписанию", initial, initial, actual, True)
     assert (await call("get_blocks", **project)) == actual
     return project["project_id"], saved

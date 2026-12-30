@@ -2,6 +2,7 @@ import { html, render, nothing } from 'lit-html'
 import { icon } from './icons.mjs'
 import { t, labels as l, explain } from './i18n.mjs'
 import { api } from './api.mjs'
+import { bindWords, typeset } from './typography.mjs'
 
 export { html, nothing, icon, l, t }
 export const s = {
@@ -52,6 +53,7 @@ export function toast(message, bad = false) {
     html`<div class="toast ${bad ? 'bad' : ''}">${icon(bad ? 'circle-alert' : 'circle-check')}<span>${message}</span>${ib('x', l('close'), () => toast(''))}</div>`,
     element,
   )
+  typeset(element)
   feedbackTimer = setTimeout(
     () => {
       element.hidden = true
@@ -147,6 +149,7 @@ export function dialog(title, content, submit, accept, config = {}) {
     </form>`,
       modal,
     )
+    typeset(modal)
   }
   async function send(e) {
     e.preventDefault()
@@ -161,7 +164,7 @@ export function dialog(title, content, submit, accept, config = {}) {
       const data = new FormData(form)
       if ((await accept(data, form)) !== false) modal.close()
     } catch (err) {
-      error.textContent = explain(err)
+      error.textContent = bindWords(explain(err))
     } finally {
       modalAction = false
       form.inert = false

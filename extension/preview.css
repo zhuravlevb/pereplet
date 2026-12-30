@@ -29,7 +29,7 @@ article.compact {padding:4cqw}
 .opening>:first-child {width:100%;aspect-ratio:1140/1600;object-fit:contain}
 .opening img {box-shadow:0 .32cqw .56cqw rgb(0 0 0 / 6%)}
 .blank-cover {display:grid;place-items:center;background:color-mix(in srgb,currentColor 6%,transparent);font-size:clamp(13px,1.56cqw,16px);color:var(--work-caption)}
-h1 {font:500 clamp(15px,2.6cqw,56px)/1.16 var(--work-font);letter-spacing:-.025em;margin:clamp(12px,2.1cqw,40px) 0 0}
+h1 {font:500 clamp(15px,2.6cqw,56px)/1.16 var(--work-font);letter-spacing:-.025em;text-wrap:balance;margin:clamp(12px,2.1cqw,40px) 0 0}
 section {position:relative;scroll-margin-block:110px}
 section+section {margin-top:4.5cqw}
 section[role] {cursor:pointer}

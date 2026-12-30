@@ -1,3 +1,4 @@
+import { typeset } from './typography.mjs'
 import { render } from 'lit-html'
 import './preview.mjs'
 import { api, useKey } from './api.mjs'
@@ -266,6 +267,7 @@ function draw() {
       ? s.doc.meta.title
       : l(s.view === 'move' ? 'transfer' : s.view === 'loading' ? 'library' : s.view)) + ' | Pereplet'
   render(html`${header()}${view()}`, root)
+  typeset(root)
 }
 Object.assign(nav, {
   render: draw,
