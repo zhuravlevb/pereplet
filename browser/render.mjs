@@ -64,17 +64,42 @@ async function review(page, ctx, { width, plan, images }, renderer) {
       const title = opening.querySelector('h1')
       const blocks = [...root.querySelectorAll('section')].map((s, index) => {
         const { height, top } = s.getBoundingClientRect()
+        const block = plan.blocks[index]
+        const media = ['audio', 'video', 'model'].includes(block.type)
+        const external =
+          [
+            'video',
+            'projects',
+            'card',
+            'products',
+            'questionnaire',
+            'socials',
+            'link',
+            'dual_greeting',
+          ].includes(block.type) ||
+          !!block.url ||
+          !!s.querySelector('a[href]')
+        const manual = [
+          ...(external ? ['open_link_or_reference'] : []),
+          ...(media ? [block.type === 'model' ? 'inspect_3d' : 'play_media'] : []),
+        ]
         return {
           index,
           top: Math.round(top),
           height: Math.round(height),
-          empty: !s.innerText.trim() && !s.querySelector('img'),
-          missing: !!s.querySelector('.missing,img:not([src])'),
+          type: block.type,
+          manual,
+          empty: !s.innerText.trim() && !s.querySelector('img,svg,video,audio'),
+          missing:
+            !!s.querySelector('.missing,img:not([src])') ||
+            [...s.querySelectorAll('img')].some((image) => !image.naturalWidth),
           overflow: s.scrollWidth > s.clientWidth + 1 || s.scrollHeight > s.clientHeight + 1,
         }
       })
       return {
         blocks,
+        playback_checked: false,
+        external_content_checked: false,
         opening: {
           cover: !!cover,
           missing: !!plan.cover && (!cover || cover.naturalWidth !== 1140 || cover.naturalHeight !== 1600),

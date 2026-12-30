@@ -161,7 +161,9 @@ async def write_demo(session, lib, origin, report):
             assert details["revision"] == changed["revision"]
             opening = details["opening"]
             assert opening["cover"] and not opening["missing"] and not opening["overflow"]
-            assert opening["background"] == "rgb(247, 244, 232)"
+            # HSE displays white on phones without changing the saved swatch.
+            paper = "rgb(255, 255, 255)" if width <= 743 else "rgb(247, 244, 232)"
+            assert opening["background"] == paper, (width, opening)
             assert not details["overflow"] and details["visual_checked"] and len(details["blocks"]) == 6
             assert not any(b["empty"] or b["overflow"] or b["missing"] for b in details["blocks"])
             (report / f"showcase-{width}.jpg").write_bytes(

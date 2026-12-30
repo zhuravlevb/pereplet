@@ -33,7 +33,7 @@ class Browser:
     def register(self, expose):
         @expose
         def visual_check(library_id: str, project_id: str, width: Literal[480, 960, 1280] = 960):
-            """Run structural checks and render the same local preview. Inspect the returned contact sheet."""
+            """Check the local layout and inspect the returned image. Each block lists any manual checks for links, playback and 3D models. No external content loads."""
             with self.studio.project(library_id, project_id) as h:
                 snap = h.snapshot()
                 report = model.enforce(snap.files)

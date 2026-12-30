@@ -12,6 +12,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from asset_samples import example
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from test_http import client, serve
@@ -71,7 +72,7 @@ def web(tmp_path, monkeypatch):
     http_thread.start()
 
     try:
-        with serve(tmp_path, seed=True, worker="local") as (url, _), client(url) as api:
+        with serve(tmp_path, seed=True, worker="local") as (url, service), client(url) as api:
             with subprocess.Popen(
                 ["node", str(ROOT / "tests/worker-fixture.mjs"), url, origin], env=os.environ.copy()
             ) as proc:
@@ -82,7 +83,7 @@ def web(tmp_path, monkeypatch):
                             break
                         time.sleep(0.04)
                     assert api.get("/api/capabilities").json()["browser"]
-                    yield url, origin
+                    yield url, origin, service.state.studio
                 finally:
                     proc.terminate()
                     proc.wait(timeout=15)
@@ -93,7 +94,7 @@ def web(tmp_path, monkeypatch):
 
 def test_browser_mcp(tmp_path, web):
     assert (ROOT / "dist/renderer/preview.js").is_file(), "Build the renderer with npm run build first"
-    url, origin = web
+    url, origin, _ = web
     with client(url) as api:
         assert api.get("/runner/next").status_code == 403
         assert api.get("/api/capabilities").json()["browser"]
@@ -182,7 +183,10 @@ def test_browser_mcp(tmp_path, web):
 
 
 def test_runner_roles_and_origin(tmp_path):
-    with serve(tmp_path, worker="local") as (url, _), httpx.Client(base_url=url, trust_env=False) as http:
+    with (
+        serve(tmp_path, worker="local") as (url, service),
+        httpx.Client(base_url=url, trust_env=False) as http,
+    ):
         request = {"Pereplet-Mode": "local", "Pereplet-Worker": "a" * 32}
         assert http.get("/runner/next", headers=request).status_code == 401
         for key in ["agent-credential", "extension-credential"]:
@@ -223,7 +227,7 @@ def test_one_renderer_no_duplicate_jobs(tmp_path, monkeypatch):
     other = {"Pereplet-Mode": "local", "Pereplet-Worker": "b" * 32}
 
     with (
-        serve(tmp_path, worker="local") as (url, _),
+        serve(tmp_path, worker="local") as (url, service),
         httpx.Client(base_url=url, trust_env=False, headers={"Authorization": "Bearer example"}) as service,
         ThreadPoolExecutor(max_workers=2) as pool,
     ):
@@ -259,3 +263,57 @@ def test_one_renderer_no_duplicate_jobs(tmp_path, monkeypatch):
         with pytest.raises(Problem, match="не выполнил"):
             again.result(timeout=2)
         assert not runner.available()
+
+
+def test_all_block_layouts_and_manual_checks(web):
+    url, _, studio = web
+    sample, assets = example()
+    # Test the icon-only social block, a model with a poster, and a phone
+    # switching to white after a presentation-specific color has been saved.
+    sample["blocks"][16] = {
+        "type": "socials",
+        "links": [{"network": "telegram", "url": "https://t.me/example"}],
+    }
+    assets["book.jpg"] = (ROOT / "examples/pole-cover.jpg").read_bytes()
+    doc = studio.create(
+        "test",
+        sample["title"],
+        blocks=sample["blocks"],
+        assets=assets,
+        cover="book.jpg",
+        background="#153428",
+    )
+    project = dict(library_id="test", project_id=doc["project_id"])
+
+    async def run():
+        async with httpx.AsyncClient(
+            headers={"Authorization": "Bearer agent-credential"}, timeout=120, trust_env=False
+        ) as http:
+            async with streamable_http_client(url + "/mcp", http_client=http) as (read, write, _):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    for width, color in (
+                        (1280, "rgb(21, 52, 40)"),
+                        (480, "rgb(255, 255, 255)"),
+                        (960, "rgb(21, 52, 40)"),
+                    ):
+                        result = await session.call_tool("visual_check", {**project, "width": width})
+                        assert not result.isError, result.content[:1]
+                        info = json.loads(result.content[0].text)
+                        assert info["revision"] == doc["revision"]
+                        assert info["opening"]["background"] == color
+                        assert info["visual_checked"] and not info["overflow"]
+                        assert info["playback_checked"] is info["external_content_checked"] is False
+                        rows = info["blocks"]
+                        assert len(rows) == 18
+                        assert not [r for r in rows if r["empty"] or r["missing"] or r["overflow"]], rows
+                        review = {r["type"]: r["manual"] for r in rows}
+                        assert review["heading"] == []
+                        assert review["audio"] == ["play_media"]
+                        assert review["video"] == ["open_link_or_reference", "play_media"]
+                        assert review["model"] == ["inspect_3d"]
+                        assert review["projects"] == review["socials"] == ["open_link_or_reference"]
+                        assert result.content[1].mimeType == "image/jpeg"
+
+    asyncio.run(run())
+    assert studio.get("test", doc["project_id"])["meta"]["background"] == "#153428"
