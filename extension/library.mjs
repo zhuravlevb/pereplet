@@ -1,5 +1,6 @@
 import { zipSync } from 'fflate'
 import sample from 'pereplet:sample'
+import { imageFile } from './contracts.mjs'
 import { api } from './api.mjs'
 import { normalize, uniqueNames, parse, measure } from './model.mjs'
 import { bytes, date, count, explain, language } from './i18n.mjs'
@@ -250,14 +251,18 @@ export function importDialog() {
       ${[
         ['archive', 'file-archive', t('ZIP презентации', 'Presentation ZIP')],
         ['folder', 'folder-open', t('Папка Pereplet', 'Pereplet folder')],
-        ['legacy', 'files', t('Файл .hse.json и изображения', '.hse.json file and images')],
+        ['legacy', 'files', t('Файл .hse.json и медиа', '.hse.json file and media')],
       ].map(([key, shape, text]) =>
         btn(
           shape,
           text,
           () =>
             pick(
-              key === 'archive' ? '.zip' : key === 'legacy' ? '.json,.gif,.png,.jpg,.jpeg' : '',
+              key === 'archive'
+                ? '.zip'
+                : key === 'legacy'
+                  ? '.json,.gif,.png,.jpg,.jpeg,.wav,.mp3,.glb,.fbx'
+                  : '',
               key === 'folder',
               key !== 'archive',
               (result) => {
@@ -333,6 +338,7 @@ export function openOffline(load = false) {
   const open = (plan, images, cover) => {
     release(images)
     s.offline = true
+    s.phone = false
     s.images = images
     s.view = 'project'
     s.page = 'preview'
@@ -350,7 +356,7 @@ export function openOffline(load = false) {
     nav.render()
   }
   if (!load) return open(normalize(sample.doc), new Map(Object.entries(sample.pictures)), sample.cover)
-  pick('.json,.png,.jpg,.jpeg,.gif', false, true, (files) =>
+  pick('.json,.gif,.png,.jpg,.jpeg,.wav,.mp3,.glb,.fbx', false, true, (files) =>
     act(async () => {
       const docs = files.filter((f) => f.name.endsWith('.json'))
       if (docs.length !== 1) throw Error('json')
@@ -360,8 +366,10 @@ export function openOffline(load = false) {
         const file = files.find((f) => f.name.normalize('NFC') === name)
         if (!file) throw Error('missing_media')
         measure(name, new Uint8Array(await file.arrayBuffer()))
-        const bitmap = await createImageBitmap(file)
-        bitmap.close()
+        if (imageFile(name)) {
+          const bitmap = await createImageBitmap(file)
+          bitmap.close()
+        }
         images.set(name, urlOf(file))
       }
       open(doc, images)

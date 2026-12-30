@@ -20,7 +20,7 @@ import {
 import { appearanceDiff, editAppearance } from './appearance.mjs'
 import { cardMenu } from './library.mjs'
 import { normalize } from './model.mjs'
-import { textField } from './text-field.mjs'
+import { blockFields } from './block-fields.mjs'
 import { reviewTypography, typographyLabel } from './typography-view.mjs'
 import { typesetText } from './typesetter.mjs'
 import { dragBlock, reorder } from './reorder.mjs'
@@ -119,11 +119,24 @@ function validation() {
     )}
   </div>`
 }
+function fileDetails(a) {
+  if (a.width && a.height) return a.width + ' × ' + a.height
+  const format = a.name.split('.').at(-1).toUpperCase()
+  if (a.duration_ms !== undefined) {
+    const sec = Math.round(a.duration_ms / 1000)
+    return [
+      format,
+      Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'),
+      a.sample_rate / 1000 + t(' кГц', ' kHz'),
+    ].join(' · ')
+  }
+  return [format, a.model_version].filter(Boolean).join(' ')
+}
 function mediaDialog() {
   const assets = s.doc.validation.assets
   const need = assets.filter((a) => a.error && a.original_bytes > 0).map((a) => a.name)
   dialog(
-    t('Изображения', 'Images'),
+    t('Медиа', 'Media'),
     html`<div class="stack">
     ${assets.map(
       (a) => html`<div class="detail">
@@ -132,7 +145,7 @@ function mediaDialog() {
       ${
         a.error
           ? html`<div class="warning">${issueLabel({ message: a.error, code: a.code })}</div>`
-          : html`<span class="meta-pair">${t('Для переноса', 'For transfer')} <strong>${bytes(a.bytes)}</strong><small>${a.width} × ${a.height}</small></span>`
+          : html`<span class="meta-pair">${t('Для переноса', 'For transfer')} <strong>${bytes(a.bytes)}</strong><small>${fileDetails(a)}</small></span>`
       }
     </div>`,
     )}
@@ -149,112 +162,30 @@ function editBlock(i, add = false) {
   const doc = s.doc
   if (doc.changed.length) return saveChanges(doc)
   const b = add ? {} : structuredClone(doc.blocks[i])
-  let type = b.type || 'text'
-  const names = b.files?.slice() || []
-  const inputs = new Map()
-  const selectedImages = new Map()
-  document.getElementById('modal').addEventListener(
-    'close',
-    () => {
-      for (const url of selectedImages.values()) URL.revokeObjectURL(url)
-      selectedImages.clear()
-    },
-    { once: true },
-  )
-  const textTypes = ['text', 'heading']
-  const all = ['text', 'heading', 'image', 'pair', 'slider']
-  const isMedia = () => !textTypes.includes(type)
-  const title = add ? t('Добавить блок', 'Add block') : indexLabel(i) + ' ' + blockLabel(type)
+  const fields = blockFields(b, doc, s.images)
+  document.getElementById('modal').addEventListener('close', fields.clear, { once: true })
+  const title = add ? t('Добавить блок', 'Add block') : indexLabel(i) + ' ' + blockLabel(b.type)
   const message = add ? t('Добавлен блок', 'Added a block') : t('Изменён блок ', 'Edited block ') + (i + 1)
   dialog(
     title,
-    (draw) => html`
-    ${
-      add
-        ? options(
-            all.map((x) => [x, blockLabel(x)]),
-            type,
-            (value) => {
-              type = value
-              names.length = 0
-              inputs.clear()
-              draw()
-            },
-            t('Тип блока', 'Block type'),
-            'wide',
-          )
-        : nothing
-    }
-    ${
-      !isMedia()
-        ? html`
-      ${textField(type, b.text)}
-      ${type === 'heading' ? html`<label class="field"><span>${t('Фон заголовка', 'Heading background')}</span><input type="color" name="color" .value=${b.color || '#151515'}></label>` : nothing}
-    `
-        : html`
+    (draw, close) => html`
+      ${fields.view(draw, input(t('Название версии', 'Version name'), 'message', message, 180))}
       ${
-        !add
-          ? html`<div class="stack">${names.map(
-              (name, j) => html`
-        <label class="image-input">
-          ${selectedImages.has(j) || (!inputs.has(j) && s.images.has(name)) ? html`<img src=${selectedImages.get(j) || s.images.get(name)} alt="">` : icon('image')}
-          <span>${name}</span>${icon(inputs.has(j) ? 'check' : 'replace')}
-          <input type="file" aria-label=${t('Заменить ', 'Replace ') + name} accept=".png,.jpg,.jpeg,.gif"
-            @change=${(e) => {
-              const file = e.target.files[0]
-              if (file) {
-                if (selectedImages.has(j)) URL.revokeObjectURL(selectedImages.get(j))
-                selectedImages.delete(j)
-                if (['image/png', 'image/jpeg', 'image/gif'].includes(file.type)) {
-                  selectedImages.set(j, URL.createObjectURL(file))
-                }
-                inputs.set(j, file)
-                names[j] = file.name.normalize('NFC')
-                draw()
-              }
-            }}>
-        </label>`,
+        add
+          ? nothing
+          : html`<div>${btn(
+              'trash-2',
+              t('Убрать блок', 'Remove block'),
+              () => {
+                close()
+                removeBlock(doc, i)
+              },
+              'quiet remove-block',
             )}</div>`
-          : html`
-        <label class="field"><span>${t('PNG, JPG или GIF', 'PNG, JPG or GIF')}</span>
-          <input type="file" accept=".png,.jpg,.jpeg,.gif" ?multiple=${type !== 'image'} required
-            @change=${(e) => {
-              inputs.clear()
-              names.length = 0
-              Array.from(e.target.files).forEach((file, k) => {
-                inputs.set(k, file)
-                names.push(file.name.normalize('NFC'))
-              })
-            }}>
-        </label>`
-      }
-      <label class="field"><span>${t('Подпись', 'Caption')}</span><textarea rows="3" name="caption" maxlength="200" .value=${b.caption || ''}></textarea></label>
-    `
-    }
-    <label class="field"><span>${t('Пункт меню', 'Menu label')}</span><input name="anchor" maxlength="60" .value=${b.anchor || ''}></label>
-    ${input(t('Название версии', 'Version name'), 'message', message, 180)}`,
+      }`,
     l('save'),
     async (data) => {
-      const block = b.id ? { type, id: b.id } : { type }
-      if (type === 'text' && /[<>]/.test(data.get('text'))) block.format = 'html'
-      for (const field of ['text', 'anchor', 'caption', 'color'])
-        if (data.get(field)) block[field] = data.get(field)
-      const assets = new Map()
-      if (isMedia()) {
-        for (const [j, file] of inputs) {
-          let name = names[j]
-          // Replacing a shared image must never replace it in unrelated blocks.
-          if (
-            doc.validation.assets.some((a) => a.name === name && (a.uses > 1 || b.files?.[j] !== name)) ||
-            assets.has(name)
-          ) {
-            name = crypto.randomUUID().slice(0, 8) + '-' + name
-            names[j] = name
-          }
-          assets.set(name, file)
-        }
-        block.files = names
-      }
+      const { block, assets } = fields.read(data)
       const blocks = doc.blocks.slice()
       blocks.splice(i, add ? 0 : 1, block)
       normalize({ version: 1, title: doc.meta.title, blocks: blocks.map(({ id, ...rest }) => rest) })
@@ -262,6 +193,21 @@ function editBlock(i, add = false) {
       await openProject(doc, i)
       if (!result.written.length) toast(explain('same'))
     },
+  )
+}
+function removeBlock(doc, i) {
+  const block = doc.blocks[i]
+  dialog(
+    t('Убрать блок из проекта?', 'Remove this block?'),
+    html`<strong>${indexLabel(i)} ${blockLabel(block.type)}</strong>
+      <p>${t('Блок останется в прошлых версиях. Все файлы сохранятся в папке проекта.', 'Previous versions will keep this block. Its files stay in the project folder.')}</p>`,
+    t('Убрать блок', 'Remove block'),
+    async () => {
+      const blocks = doc.blocks.filter((_, index) => index !== i)
+      await api.edit(doc, { blocks, message: t('Убран блок ', 'Removed block ') + (i + 1) }, new Map())
+      await openProject(doc, Math.max(0, Math.min(i, blocks.length - 1)))
+    },
+    { danger: true },
   )
 }
 async function move(doc, from, to) {
@@ -349,7 +295,7 @@ function outline() {
         ? nothing
         : html`
       ${btn('plus', t('Добавить блок', 'Add block'), () => editBlock(blocks.length, true), 'flat', blocks.length >= 100)}
-      ${validation()}
+      ${blocks.length ? validation() : nothing}
       ${transferButton()}`
     }
   </aside>`

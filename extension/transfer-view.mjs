@@ -15,7 +15,11 @@ import {
   progressOf,
   uid,
 } from './transfer.mjs'
-import { nativeBlock, readRemote } from './merge.mjs'
+import { keyed } from 'lit-html/directives/keyed.js'
+import { blockFields } from './block-fields.mjs'
+import { imageFile } from './contracts.mjs'
+import { describeBlock } from './compare-fields.mjs'
+import { nativeBlock, readRemote, legacy } from './merge.mjs'
 import { bytes, date, count, blockLabel, explain } from './i18n.mjs'
 import {
   s,
@@ -128,8 +132,8 @@ async function loadChoices(m, plan) {
     }
     if (!mediaChanged(c)) continue
     for (const block of [c.local, c.remote]) {
-      for (const digest of block?.media || []) {
-        if (m.thumbnails.has(digest)) continue
+      for (const [i, digest] of (block?.media || []).entries()) {
+        if (!imageFile(block.files[i]) || m.thumbnails.has(digest)) continue
         const local = m.doc.validation.assets.find((row) => row.copy === digest && !row.error)
         const pair = Object.entries(job.body.files).find(([, meta]) => meta.hash === digest)
         if (!local && !pair) throw Error('missing_media')
@@ -500,14 +504,11 @@ function details(ops, doc, side, m) {
   })}</ul>`
 }
 const mediaChanged = (c) => JSON.stringify(c.local?.media || []) !== JSON.stringify(c.remote?.media || [])
-function optionContent(value, m) {
+function optionContent(value, m, peer) {
   if (value === null) return t('Удалён', 'Removed')
   if (Array.isArray(value))
     return value.map((id) => m.plan.job.body.desired.blocks.findIndex((b) => b.id === id) + 1).join(' → ')
-  if (typeof value === 'object')
-    return [value.anchor, value.text, value.caption, value.files?.join(', '), value.color]
-      .filter(Boolean)
-      .join('\n')
+  if (typeof value === 'object') return describeBlock(value, peer)
   return value
 }
 function review(m) {
@@ -572,7 +573,7 @@ function review(m) {
       }
       ${conflicts.map(
         (c) => html`<div class="fields conflict">
-        <h3>${c.kind === 'block' ? t('Текст или медиа', 'Text or media') : c.kind === 'delete' ? t('Один вариант удалён', 'One version was deleted') : l(c.kind)}</h3>
+        <h3>${c.kind === 'block' ? t('Два варианта блока', 'Two versions of this block') : c.kind === 'delete' ? t('Один вариант удалён', 'One version was deleted') : l(c.kind)}</h3>
         <div class="split">${['local', 'remote'].map(
           (source) => html`
           <button type="button" aria-pressed=${c.choice === source} class="decision ${c.choice === source ? 'selected' : ''}"
@@ -582,11 +583,11 @@ function review(m) {
                 await preparePlan()
               })}>
             <strong>${l(source)} ${c.choice === source ? icon('check') : nothing}</strong>
-            ${mediaChanged(c) ? (c[source]?.media || []).map((digest, i) => html`<img src=${m.thumbnails.get(digest)} alt=${c[source].files[i]}>`) : nothing}
+            ${mediaChanged(c) ? (c[source]?.media || []).map((digest, i) => (m.thumbnails.has(digest) ? html`<img src=${m.thumbnails.get(digest)} alt=${c[source].files[i]}>` : nothing)) : nothing}
             ${
               c.kind === 'cover' && c[source]
                 ? html`<img src=${m.thumbnails.get(c[source])} alt=${l('cover')}>`
-                : html`<span class="row wrap">${c.kind === 'background' ? swatch(c[source]) : nothing}${optionContent(c[source], m)}</span>`
+                : html`<span class="row wrap">${c.kind === 'background' ? swatch(c[source]) : nothing}${optionContent(c[source], m, c[source === 'local' ? 'remote' : 'local'])}</span>`
             }
           </button>`,
         )}
@@ -768,9 +769,12 @@ export function transferView() {
 async function modelEdit(editor) {
   const snapshot = await editor.send({ op: 'snapshot' })
   const result = await readRemote(snapshot, null, editor)
+  if (!result.doc.blocks.length) throw Error('missing_media')
   let index = 0
+  const current = () => blockFields(result.doc.blocks[index], result.doc, new Map())
+  let form = current()
   dialog(
-    t('Правка в локальной модели', 'Local model edit'),
+    t('Правка в локальной модели', 'Edit in the local model'),
     (draw) => html`
     ${notice(modelHint())}
     ${options(
@@ -778,20 +782,17 @@ async function modelEdit(editor) {
       String(index),
       (v) => {
         index = Number(v)
+        form = current()
         draw()
       },
       t('Блок', 'Block'),
       'wide',
     )}
-    <label class="field"><span>${result.doc.blocks[index].text ? t('Текст', 'Text') : t('Подпись', 'Caption')}</span>
-      <textarea name="value" .value=${result.doc.blocks[index].text || result.doc.blocks[index].caption || ''}></textarea>
-    </label>`,
+    ${keyed(index, form.view(draw))}`,
     t('Сохранить в модели', 'Save in model'),
     async (data) => {
-      const block = result.doc.blocks[index]
-      const key = block.text ? 'text' : 'caption'
-      block[key] = data.get('value')
-      if (key === 'caption' && !block[key]) delete block[key]
+      const { block } = form.read(data)
+      legacy({ ...result.doc, blocks: result.doc.blocks.map((b, i) => (i === index ? block : b)) })
       const row = snapshot.blocks.find((x) => x.remoteId === result.ids[block.id])
       await editor.modify(snapshot.stamp, {
         remoteId: row.remoteId,

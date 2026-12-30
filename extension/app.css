@@ -231,8 +231,8 @@ option {color:var(--ink);background:var(--surface)}
 .notice.warn {background:var(--tint);color:var(--danger)}
 .warning:not(:empty) {padding-top:12px;white-space:pre-line;overflow-wrap:anywhere}
 .library>.notice {margin-bottom:16px}
-dialog {width:min(calc(100% - 32px),510px);max-width:100%;max-height:90dvh;color:var(--ink);background:var(--surface);
-    border:1px solid var(--line);border-radius:16px;padding:clamp(20px,2.3vw,32px);overflow:auto}
+dialog {--modal-pad:clamp(20px,2.3vw,32px);width:min(calc(100% - 32px),510px);max-width:100%;max-height:90dvh;color:var(--ink);background:var(--surface);
+    border:1px solid var(--line);border-radius:16px;padding:var(--modal-pad);overflow:auto}
 dialog::backdrop {background:var(--scrim)}
 .modal-title {margin-bottom:24px;justify-content:space-between;--button:34px}
 .modal-title h2 {font-size:28px}
@@ -545,4 +545,49 @@ progress.full::-webkit-progress-value {border-radius:9px}
 }
 @media(prefers-reduced-motion:reduce) {
   * {scroll-behavior:auto!important;transition:none!important}
+}
+/* Block editors. Keep the table scroll local to its form, even with 24 columns. */
+dialog:has(.chart-form,.quote-settings) {width:min(calc(100% - 32px),860px)}
+.chart-form,.quote-settings,.media-field,.social-row,.field,.quote-grid>* {min-width:0}
+.quote-settings,.quote-grid,.quote-body,.social-row {display:grid;gap:20px}
+.quote-grid {grid-template-columns:minmax(0, .85fr) minmax(0,1.15fr)}
+dialog:has(.block-options) {scroll-padding-block:20px 116px}
+dialog:has(.block-options) .modal-bottom {position:sticky;bottom:calc(0px - var(--modal-pad));background:var(--surface);
+  padding-block:16px;margin-block:8px calc(4px - var(--modal-pad));z-index:2}
+.block-options.simulation {grid-template-columns:1fr}
+.block-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.quote-settings textarea[name=text] {min-height:84px}
+.quote-settings .row {gap:8px 20px}
+.quote-settings pereplet-preview {--preview-inset:0;border-radius:var(--control);overflow:auto;max-height:34dvh}
+.quote-settings .type-choice {align-items:center;gap:8px;font-size:14px;min-height:36px}
+.quote-settings .type-choice input {min-height:0;width:18px;height:18px;margin:0;accent-color:var(--green)}
+.quote-settings fieldset {border:0;margin:0;padding:0;justify-content:center}
+.quote-settings legend {font-size:14px;padding:0;margin-bottom:8px}
+.quote-body {grid-template-columns:minmax(0,1fr) 108px}
+.block-color input {width:100%;height:100%;min-height:44px;cursor:pointer}
+.social-row {padding-block:16px;border-top:1px solid var(--line);gap:12px}
+.file-row>.image-input {min-width:0;flex:1}
+.file-row small {display:block;margin-top:4px}
+.file-row .picker select {padding-inline-start:10px}
+.pick-more {min-height:48px}
+.pick-more svg {flex:none}
+button.remove-block {color:var(--danger);padding-left:0}
+.chart-form .palette input {width:46px;height:40px;cursor:pointer}
+.paste-table[open] .field {margin-top:12px}
+.table-editor {overflow:auto;max-height:44dvh;overscroll-behavior:contain}
+.table-editor table {text-align:left;width:100%;border-spacing:4px;font-size:14px}
+.table-editor thead {background:var(--surface);position:sticky;top:0;z-index:1}
+.table-editor th:first-child {width:36px}
+.table-editor th .row {justify-content:space-between;min-height:36px}
+.table-editor input {min-width:110px;width:100%}
+.table-editor :is(td,th):nth-child(2) input {min-width:150px}
+.table-editor .icon {--button:32px}
+@media (max-width:760px) {
+  .quote-grid,.quote-body,.block-options {grid-template-columns:minmax(0,1fr)}
+  .quote-settings .type-choice {min-height:40px}
+  .quote-settings .row {gap:4px 16px}
+  .file-row {gap:4px}
+  .file-row .image-input {gap:8px;padding:8px;min-height:52px;font-size:14px}
+  .file-row .image-input img {width:40px;height:40px}
+  .file-row .image-input svg:last-of-type {display:none}
 }

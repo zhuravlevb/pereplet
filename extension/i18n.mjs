@@ -116,7 +116,7 @@ export const labels = (key) =>
     stopped: t('Остановлено', 'Stopped'),
     unknown: t('Нужна сверка', 'Needs verification'),
     create: t('Создание черновика', 'Creating draft'),
-    upload: t('Загрузка изображения', 'Uploading image'),
+    upload: t('Загружаем файл', 'Uploading file'),
     append: t('Добавление блока', 'Adding block'),
     replace: t('Замена блока', 'Replacing block'),
     remove: t('Удаление блока', 'Removing block'),
@@ -148,9 +148,44 @@ export function explain(err) {
   const key = typeof err === 'string' ? err : err?.message
   const text = {
     chooseFiles: t('Сначала выберите файлы.', 'Choose files first.'),
+    playerLink: t(
+      'Вставьте ссылку на проигрыватель или код iframe с адресом HTTPS.',
+      'Paste a player URL or an iframe with an HTTPS address.',
+    ),
+    projectLink: t(
+      'Укажите ссылку на проект HSE Design или его ID из 32 знаков.',
+      'Enter an HSE Design project link or its 32-character ID.',
+    ),
+    tableShape: t(
+      'Проверьте таблицу. Нужны заголовки, от 2 до 24 столбцов и от 2 до 1000 полных строк.',
+      'Include headers, 2–24 columns and 2–1,000 complete rows.',
+    ),
+    chartNumber: t(
+      'После первой колонки вводите только числа. Дробную часть отделите точкой или запятой.',
+      'After the first column use numbers with a decimal point or comma.',
+    ),
+    chartEmpty: t(
+      'Заполните все ячейки или уберите пустые строки и столбцы.',
+      'Fill in each cell or remove empty rows and columns.',
+    ),
+    chartShares: t(
+      'Для долей нужны названия и один столбец чисел от нуля. Хотя бы одно число должно быть больше нуля.',
+      'Enter labels and one column of nonnegative numbers. At least one number must be positive.',
+    ),
+    fileCount: t('Проверьте число файлов для этого блока.', 'Check the number of files for this block.'),
+    wrongFormat: t(
+      'Проверьте расширение файла. Допустимые форматы указаны рядом с кнопкой.',
+      'Check the file extension. Supported formats appear next to the button.',
+    ),
+    imageSize: t('Выберите непустое изображение до 16 МиБ.', 'Choose a nonempty image up to 16 MiB.'),
+    posterSize: t(
+      'Для превью модели нужен JPEG или PNG до 10 МиБ.',
+      'Choose a JPEG or PNG up to 10 MiB for the model preview.',
+    ),
+    binarySize: t('Выберите непустой файл до 128 МиБ.', 'Choose a nonempty file up to 128 MiB.'),
     missingMedia: t(
-      'В редакторе нет доступной копии изображения.',
-      'The editor has no accessible copy of this image.',
+      'В редакторе нет доступной копии файла.',
+      'The editor has no accessible copy of this file.',
     ),
     localEditor: t(
       'Не удалось сохранить черновик в браузере. Проверьте свободное место.',

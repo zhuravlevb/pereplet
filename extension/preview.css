@@ -114,7 +114,7 @@ article[data-layout=phone]:not(.compact):has(section) {
   --work-outline:#71857a!important;
   --work-focus:#255536!important;
 }
-article.compact {padding:4cqw}
+article.compact {padding:var(--preview-inset,4cqw)}
 .opening {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:2.68%;align-items:start;margin-bottom:5.37%}
 .opening>:first-child {width:100%;aspect-ratio:1140/1600;object-fit:contain}
 .opening img {box-shadow:0 .32cqw .56cqw rgb(0 0 0 / 6%)}
