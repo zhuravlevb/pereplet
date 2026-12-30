@@ -16,9 +16,9 @@ const manifest = parse('extension/manifest.json')
 if (manifest.version !== release.version) throw Error('Manifest version mismatch')
 const shapes = `archive-restore arrow-left arrow-left-right arrow-right book-open check chevron-down
   chevron-right grip-vertical circle-alert circle-check circle-dashed circle-dot copy ellipsis external-link
-  eye file-archive file-plus-2 files folder folder-down folder-input folder-open git-commit-horizontal
-  git-compare globe hard-drive history image images info link-2 minus monitor moon panel-left-close
-  panel-left-open pause pencil plus refresh-cw replace rotate-ccw scan search settings settings-2
+  download eye file-archive file-plus-2 files folder folder-down folder-input folder-open git-commit-horizontal
+  git-compare globe hard-drive history image image-up images info link-2 minus monitor moon panel-left-close
+  palette panel-left-open pause pencil plus refresh-cw replace rotate-ccw scan search settings settings-2
   square sun trash-2 triangle-alert unplug x`.split(/\s+/)
 const svg = (name) => read('node_modules/lucide-static/icons/' + name + '.svg')
 const icons = (names) => Object.fromEntries(names.map((name) => [name, svg(name)]))

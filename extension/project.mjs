@@ -17,6 +17,7 @@ import {
   loadImages,
   release,
 } from './ui.mjs'
+import { appearanceDiff, editAppearance } from './appearance.mjs'
 import { cardMenu } from './library.mjs'
 import { normalize } from './model.mjs'
 import { dragBlock, reorder } from './reorder.mjs'
@@ -93,6 +94,10 @@ function reveal(i) {
     nav.render()
   }
 }
+function showAppearance() {
+  if (s.doc.changed.length) return saveChanges(s.doc)
+  editAppearance(s.doc, s.images, openProject)
+}
 function issueLabel(issue) {
   return language() === 'ru' ? issue.message : explain(issue.code)
 }
@@ -103,7 +108,9 @@ function validation() {
       ${issues.length ? t('Замечания', 'Issues') + ' (' + issues.length + ')' : t('Проверено', 'Validated')}</span>
       ${assets.length ? btn('images', t('Медиа', 'Media'), mediaDialog, 'small') : nothing}</div>
     ${issues.map(
-      (issue) => html`<button class="issue" @click=${() => reveal(issue.block ?? 0)}>
+      (
+        issue,
+      ) => html`<button class="issue" @click=${() => (issue.field === 'cover' ? showAppearance() : reveal(issue.block ?? 0))}>
       ${issue.block !== undefined ? html`<strong>${indexLabel(issue.block)}</strong>` : nothing}${issueLabel(issue)}</button>`,
     )}
   </div>`
@@ -116,7 +123,7 @@ function mediaDialog() {
     html`<div class="stack">
     ${assets.map(
       (a) => html`<div class="detail">
-      <h3>${a.name}</h3>
+      <h3>${a.name}</h3>${a.is_cover ? html`<small>${l('cover')}</small>` : nothing}
       <span class="row muted">${a.received ? t('Копия с площадки', 'Site copy') : t('Оригинал', 'Original')} <span>${bytes(a.original_bytes)}</span></span>
       ${
         a.error
@@ -440,12 +447,14 @@ function restore() {
 function comparison() {
   const { diff, left, right, reversed } = s.compare
   const [oldImages, newImages] = reversed ? [s.compareImages, s.images] : [s.images, s.compareImages]
+  const [before, after] = reversed ? [s.compare.peer, s.shown] : [s.shown, s.compare.peer]
   const label = (sha) => (sha ? versionLabel(sha) : t('Рабочая папка', 'Working folder'))
   return html`<div class="changes">
     <div class="split diff-head">
       <div>${label(left)}${diff.before !== diff.after ? html`<small>${diff.before}</small>` : nothing}</div>
       <div>${label(right)}${diff.before !== diff.after ? html`<small>${diff.after}</small>` : nothing}</div>
     </div>
+    ${appearanceDiff(diff, oldImages, newImages, label(left), label(right))}
     ${diff.changes.map(
       (c) => html`<article class="change">
       <div class="row wrap">
@@ -453,11 +462,11 @@ function comparison() {
         <span>${t('Блок ', 'Block ')}${indexLabel(c.old_index ?? c.new_index)}${c.flags.includes('moved') ? ' → ' + indexLabel(c.new_index) : ''}</span>
       </div>
       <div class="split">${[
-        [c.before, oldImages, left, c.after],
-        [c.after, newImages, right, c.before],
-      ].map(([b, images, sha, other]) =>
+        [c.before, oldImages, left, c.after, before.meta.background],
+        [c.after, newImages, right, c.before, after.meta.background],
+      ].map(([b, images, sha, other, background]) =>
         b
-          ? html`<div><small class="narrow-only">${label(sha)}</small>${b.anchor ? html`<small>${b.anchor}</small>` : nothing}${preview({ blocks: [b], other }, images, null, true)}
+          ? html`<div><small class="narrow-only">${label(sha)}</small>${b.anchor ? html`<small>${b.anchor}</small>` : nothing}${preview({ blocks: [b], other, background }, images, null, true)}
            ${b.files ? html`<small>${filename(b.files)}</small>` : nothing}</div>`
           : html`<span class="absent">—</span>`,
       )}
@@ -577,7 +586,15 @@ export function projectView() {
               nav.render()
             })}
             ${zoomControls()}
-            ${!s.offline ? ib('folder-open', l('folder'), () => nav.path(doc)) : html`<span></span>`}
+            ${
+              !s.offline
+                ? html`<div class="row paper-tools">
+                <button type="button" class="appearance-open" title=${l('appearance')} aria-label=${l('appearance')} @click=${showAppearance}>
+                ${icon('palette')}<span>${l('appearance')}</span></button>
+                ${ib('folder-open', l('folder'), () => nav.path(doc))}
+              </div>`
+                : html`<span></span>`
+            }
           </div>
           ${!s.outline && !s.offline ? transferButton() : nothing}
           ${viewSheet(doc, !s.offline)}
