@@ -63,6 +63,8 @@ export function normalize(doc) {
     // Keep the original importer’s stable ordering, including anchor before text.
     const b={type,...(Object.hasOwn(input,'anchor')?{anchor:input.anchor}:{}),...input}
     if (Array.isArray(b.files)) b.files=b.files.map(n=>typeof n==='string'?n.normalize('NFC'):n)
+    // Tell the author how to fix unsupported HTML before the schema's pattern check.
+    if (type==='text' && b.format==='html') richParts(b.text,where)
     checkSpec(blockSpec(b),b,where,safeLink)
     if (single.includes(type)) {
       check(!singles.has(type),where+' — блок можно добавить только один раз')
@@ -73,7 +75,6 @@ export function normalize(doc) {
       check(!anchors.has(a), where + ' — пункт меню повторяется')
       anchors.add(a)
     }
-    if (b.format==='html') richParts(b.text,where)
     if (type==='heading' && !b.color) b.color='#151515'
     if (type==='infographic') checkChart(b,where)
     return b

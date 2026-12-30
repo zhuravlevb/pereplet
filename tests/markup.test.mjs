@@ -21,6 +21,9 @@ test('HTML из редактора сохраняет текст, силу на�
   assert.deepEqual(result.skipped, [])
   assert.equal(result.doc.blocks[0].text, text)
 })
+test('Для неверного стиля подсказка упоминает span и номер блока', () => {
+  assert.throws(() => normalize(source('<span style="display:none">Текст</span>')), /Блок 1.*span/)
+})
 test('Проверки совпадают в форме и в сериализованном вызове редактора', async () => {
   const f = fixture()
   const { stamp, count } = await f.inspect()
