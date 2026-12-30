@@ -18,6 +18,7 @@ export function fixture(opts={}){
     authorId:'author-demo',creatorId:'author-demo', coAuthorIds:[],
     title:[{lang:'Ru',name:'Тест'}], ...opts.project}
   const rows=[],uploads=[],log=[],keys=[]
+  let serial=0
   const location={origin:addr,pathname:'/edit/'+id}
   function response(json,status=200){return {ok:status===200,status,json:async()=>structuredClone(json)}}
   const ProjectAPI={Get({idProject}){assert.equal(idProject,id);log.push('project');return response(project,opts.projectStatus)}}
@@ -52,7 +53,7 @@ export function fixture(opts={}){
     assert.equal(row.longreadId,lgid)
     assert.equal(row.userId,'author-demo')
     delete row.userId
-    const saved={...row,postId:'p'+rows.length,attachments:ids.map(i=>({postAttachmentId:'a'+i,fileContainerId:i}))}
+    const saved={...row,postId:'p'+serial++,attachments:ids.map(i=>({postAttachmentId:'a'+i,fileContainerId:i}))}
     opts.mutate?.(saved)
     rows.push(saved)
     done({postId:saved.postId})
@@ -100,6 +101,11 @@ export function fixture(opts={}){
     8(){return ['/longreads','/geograffee','/api/project/Get']},
     9(){return ['BRGUploader','/upload/']}
   }
+  if(opts.changes)load.m[blocksId]=function(){return {
+    addLongReadPost:'api/post/Add',addManyLongReadPost:'api/post/AddMany',get:'api/post/GetMany',
+    updateLongReadPost:'api/post/Update',deleteLongReadPost:'api/post/Delete',
+    incrementLongReadPosition:'/api/post/IncrementPosition'
+  }}
   if(opts.unknown)delete load.m[blocksId]
   if(opts.duplicate)load.m[123]=load.m[blocksId]
   if(opts.noExport)modules[blocksId]={}

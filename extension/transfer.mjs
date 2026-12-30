@@ -153,6 +153,7 @@ export async function planTransfer({
     reason = null
   if (kind === 'sync') {
     check(!remote.skipped.length, 'incomplete')
+    if (!editor.model) body.bound = Object.values(common.ids)
     remote.doc = restoreSpelling(remote.doc, common)
     separateMedia({ ...remote, snapshot }, local, common)
     const compared = merge(common.doc, disk, remote.doc, choices)
@@ -369,7 +370,7 @@ function verifyTarget(job, editor) {
   check(
     editor.model ||
       (!b.create &&
-        b.remoteOps.every((op) => allowSiteOp(job, op)) &&
+        b.remoteOps.slice(b.cursor).every((op) => allowSiteOp(job, op)) &&
         (job.kind === 'pull' || !b.localOps.some((op) => op.action === 'appearance'))),
     'manualEdit',
   )
@@ -403,6 +404,11 @@ export async function inspectResume(job, io) {
     checkedLocal(saved, observed.body)
   }
   return { doc, observed }
+}
+
+export function needsRemovalConsent(job) {
+  const b = job.body
+  return job.target.startsWith('hse:') && b.remoteOps.slice(b.cursor).some((op) => op.action === 'remove')
 }
 
 export async function execute(job, io) {
@@ -439,6 +445,8 @@ export async function execute(job, io) {
     }
     await ensureLocal(job, io)
     check(snapEqual(current, b.expected), 'stale')
+    // Consent is per review. Never persist it in the resumable journal.
+    check(!needsRemovalConsent(job) || io.confirmRemove === true, 'confirmRemove')
     if (b.create) {
       await before({ action: 'create' })
       await editor.create(printed.title)
@@ -447,6 +455,7 @@ export async function execute(job, io) {
     }
     while (b.cursor < b.remoteOps.length) {
       const op = b.remoteOps[b.cursor]
+      if (!editor.model) check(allowSiteOp(job, op), 'manualEdit')
       if (op.action === 'siteCover' || op.action === 'siteColor') {
         await sendSiteAppearance(job, op, io, before, record)
         await acceptRemote(b, await snapshot(), editor)
@@ -496,7 +505,18 @@ export async function execute(job, io) {
       await before(op, ids)
       if (op.action === 'append') {
         await editor.send({ op: 'append', block, stamp: b.expected.stamp, count: b.expected.count })
-      } else await editor.modify(b.expected.stamp, { ...op, block, remoteId: b.ids[op.id] })
+      } else if (editor.model) await editor.modify(b.expected.stamp, { ...op, block, remoteId: b.ids[op.id] })
+      else {
+        await editor.send({
+          op: op.action,
+          remoteId: b.ids[op.id],
+          stamp: b.expected.stamp,
+          count: b.expected.count,
+          ...(blockOp ? { block } : {}),
+          ...(op.action === 'move' ? { to: op.to } : {}),
+          ...(op.action === 'remove' ? { confirmRemove: io.confirmRemove === true } : {}),
+        })
+      }
       await acceptRemote(b, await snapshot(), editor)
       await record('confirmed', { action: op.action })
     }

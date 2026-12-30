@@ -690,7 +690,18 @@ export function inEditor(job, realm = globalThis) {
       guard()
       if (['stage', 'take', 'discard'].includes(job.op)) return fragment()
       must(
-        reading || ['inspect', 'upload', 'append', 'verify', 'cover', 'background'].includes(job.op),
+        reading ||
+          [
+            'inspect',
+            'upload',
+            'append',
+            'verify',
+            'cover',
+            'background',
+            'replace',
+            'move',
+            'remove',
+          ].includes(job.op),
         'Такой операции нет.',
       )
       // Use the site's loaded modules. Check stable code markers before calling
@@ -715,11 +726,16 @@ export function inEditor(job, realm = globalThis) {
         ['BLOCKS', ['api/post/AddMany', 'api/post/GetMany', 'addLongReadPost', 'addManyLongReadPost']],
         ['UPLOADER', ['.BRGUploader=', '/upload/', 'uploadURL']],
       ]
+      const blockMarkers = signatures[1][1]
+      const candidates = []
       if (reading) signatures.length = 1
       const found = new Map()
       for (const [key, factory] of Object.entries(load.m)) {
         if (typeof factory !== 'function') continue
         const source = Function.prototype.toString.call(factory)
+        if (job.op !== 'media' && blockMarkers.every((marker) => source.includes(marker))) {
+          candidates.push({ key, source })
+        }
         for (const [role, markers] of signatures) {
           if (!markers.every((marker) => source.includes(marker))) continue
           must(!found.has(role), changed(role + '-AMBIGUOUS'))
@@ -754,6 +770,28 @@ export function inEditor(job, realm = globalThis) {
       )
       const BRGUploader = !reading && published('UPLOADER', (m) => m.BRGUploader)
       must(reading || typeof BRGUploader?.create === 'function', changed('UPLOADER-EXPORT'))
+      // Optional edit methods are tied to the same module as Add. A changed
+      // bundle can still be read even when no write signature is familiar.
+      function editSupport() {
+        if (candidates.length !== 1 || article) return {}
+        const { key, source } = candidates[0]
+        if (key === found.get('API') || !source.includes('api/post/Update')) return {}
+        try {
+          const methods = reading ? load(key).A() : native
+          const matches = (fn, argc, path) =>
+            source.includes(fn) &&
+            (source.includes("'" + path + "'") || source.includes('"' + path + '"')) &&
+            typeof methods[fn] === 'function' &&
+            methods[fn].length === argc
+          return {
+            replace: matches('updateLongReadPost', 4, 'api/post/Update'),
+            move: matches('incrementLongReadPosition', 2, '/api/post/IncrementPosition'),
+            remove: matches('deleteLongReadPost', 3, 'api/post/Delete'),
+          }
+        } catch {
+          return {}
+        }
+      }
       async function read(responsePromise) {
         const res = await responsePromise
         must(res.ok, 'Редактор отклонил чтение. HTTP ' + res.status + '. Проверьте вход в аккаунт.')
@@ -983,6 +1021,14 @@ export function inEditor(job, realm = globalThis) {
         const fields = rows.map((r) => [
           r.postId,
           r.position,
+          r.userId,
+          r.title,
+          r.titlePosition,
+          r.isFirstLetter,
+          r.isProtected,
+          r.useRating,
+          r.ratings,
+          r.isRibbon,
           r.style,
           r.text,
           r.caption,
@@ -1019,6 +1065,121 @@ export function inEditor(job, realm = globalThis) {
       }
       const rows = await getRows()
       const stamp = await fingerprint(rows)
+      // Only a draft's owner can revise existing content. Do not copy raw
+      // posts, the account ID or editor controls to the extension journal.
+      function editOptions() {
+        const none = { replace: [], remove: [], move: false }
+        if (
+          article ||
+          project.status !== 0 ||
+          !rows.length ||
+          project.isAdaptiveCard ||
+          card.state === 'pending' ||
+          !project.authorId ||
+          localStorage.getItem('userId') !== project.authorId ||
+          document.activeElement?.matches?.('input,textarea,[contenteditable=true]') ||
+          Array.from(document.querySelectorAll?.('input[type=file]') || []).some((el) => el.files?.length) ||
+          new Set(rows.map((r) => r.postId)).size !== rows.length ||
+          rows.some(
+            (r) =>
+              !fileId(r.postId) ||
+              (r.userId && r.userId !== project.authorId) ||
+              r.isProtected ||
+              r.isHidden ||
+              r.isPaidContent ||
+              r.isAnnotation ||
+              r.isPinned,
+          )
+        )
+          return none
+        const methods = editSupport()
+        if (!methods.move && !methods.replace && !methods.remove) return none
+        const ordinary = [
+          'normal',
+          'medium',
+          'colored',
+          'quote',
+          'image',
+          'two_pictures',
+          'slider',
+          'projects',
+          'link',
+        ]
+        const simple = rows
+          .filter((r) => {
+            if (
+              !ordinary.includes(r.style) ||
+              r.buttons?.length ||
+              r.cardIds?.length ||
+              r.useRating ||
+              (r.ratings && Object.keys(r.ratings).length) ||
+              r.isRibbon ||
+              r.isFirstLetter ||
+              r.loadAdditionalImage ||
+              (r.titlePosition && !['inside', 'caption-bottom'].includes(r.titlePosition)) ||
+              (r.title &&
+                r.title !== r.text &&
+                r.title !==
+                  r.text
+                    ?.replace?.(/<br>|<\/h3>/g, '\n')
+                    .replace(/<[^>]*>/g, '')
+                    .trim()) ||
+              (r.style !== 'link' && r.linkText) ||
+              (r.style !== 'projects' && r.projectIds?.length)
+            )
+              return false
+            const extra = r.additionalInfo || []
+            if (
+              !Array.isArray(extra) ||
+              new Set(extra.map((a) => a?.name)).size !== extra.length ||
+              extra.some(
+                (a) =>
+                  !['projectId', 'quoteData', 'captionPosition', 'tagsCheckboxVisible', 'tagsIDs'].includes(
+                    a?.name,
+                  ),
+              )
+            )
+              return false
+            const a = info(r)
+            if (
+              (a.projectId && a.projectId !== id) ||
+              (a.tagsIDs && a.tagsIDs !== '[]') ||
+              (a.tagsCheckboxVisible && a.tagsCheckboxVisible !== 'false')
+            )
+              return false
+            const fields = selected(r)
+            if (fields.unsupported || !fields.attachments.every(fileId)) return false
+            if (
+              r.style === 'quote' &&
+              Object.keys(parseField(a.quoteData)).some(
+                (k) => !['author', 'sourceText', 'sourceLink', 'marks'].includes(k),
+              )
+            )
+              return false
+            return !(r.attachments || []).some((file) => file.description && file.description !== r.caption)
+          })
+          .map((r) => r.postId)
+        return {
+          replace: methods.replace ? simple : [],
+          remove: methods.remove && rows.length > 1 ? simple : [],
+          move:
+            !!methods.move &&
+            rows.every(
+              (r) =>
+                ordinary.includes(r.style) ||
+                [
+                  'video',
+                  'podcast',
+                  'infographic',
+                  'card',
+                  'products',
+                  'dual_greeting',
+                  'questionnaire',
+                  'model',
+                ].includes(r.style),
+            ),
+        }
+      }
       if (reading) {
         guard()
         if (job.op === 'media') {
@@ -1069,6 +1230,7 @@ export function inEditor(job, realm = globalThis) {
           writable,
           status: project.status,
           blocks,
+          ...(writable ? { edits: editOptions() } : {}),
           modelEndpoint,
           card,
         }
@@ -1083,6 +1245,88 @@ export function inEditor(job, realm = globalThis) {
       must(job.stamp === stamp && job.count === rows.length, conflict)
       if (job.op === 'verify') return { ok: true, count: rows.length, stamp }
       guard()
+      // A receipt only tells us when to re-read the actual posts. It never
+      // substitutes for checking IDs, content, attachments and order.
+      async function changePost(patch) {
+        const edits = editOptions()
+        const position = rows.findIndex((r) => r.postId === job.remoteId)
+        must(position >= 0, conflict)
+        guard()
+        const response = await deadline(
+          new Promise((resolve, reject) => {
+            const fail = () => reject(new Stop('Редактор не подтвердил правку. Сверьте блок с черновиком.'))
+            const done = (result) => {
+              if (result?.error || result?.errors || result?.ok === false || Number(result?.status) >= 400)
+                fail()
+              else resolve(true)
+            }
+            if (job.op === 'move') {
+              must(
+                edits.move &&
+                  Number.isSafeInteger(job.to) &&
+                  job.to >= 0 &&
+                  job.to < rows.length &&
+                  job.to !== position,
+                conflict,
+              )
+              // The drag handler sends destination.index - source.index.
+              native.incrementLongReadPosition(job.remoteId, job.to - position).then(done, fail)
+            } else if (job.op === 'remove') {
+              must(job.confirmRemove === true && edits.remove.includes(job.remoteId), conflict)
+              native.deleteLongReadPost(job.remoteId, done, fail)
+            } else {
+              must(job.op === 'replace' && edits.replace.includes(job.remoteId), conflict)
+              const old = rows[position]
+              const files = sources(old)
+              must(
+                patch.style === old.style &&
+                  files.length === job.block.ids.length &&
+                  files.every(({ key }, i) => key === job.block.ids[i]),
+                conflict,
+              )
+              // Preserve the saved file objects in this tab. The extension can
+              // supply a new caption, never a URL or an attachment descriptor.
+              const attachments = (old.attachments || []).map((a) =>
+                old.style === 'image' ? { ...a, description: patch.caption } : a,
+              )
+              const additionalInfo = (old.additionalInfo || []).map(({ name, value }) => ({
+                name,
+                value: name === 'quoteData' && old.style === 'quote' ? info(patch).quoteData : value,
+              }))
+              const post = {
+                postId: old.postId,
+                longreadId: lgid,
+                position,
+                style: old.style,
+                userId: project.authorId,
+                title: old.title ? patch.title : '',
+                text: patch.text,
+                caption: patch.caption,
+                titlePosition:
+                  patch.caption === (old.caption || '') && old.titlePosition
+                    ? old.titlePosition
+                    : patch.titlePosition,
+                color: patch.color,
+                anchorText: patch.anchorText,
+                projectIds: patch.projectIds,
+                additionalInfo,
+                attachments,
+                buttons: [],
+                cardIds: [],
+                isFirstLetter: false,
+                useRating: false,
+                ratings: {},
+                isRibbon: false,
+                ...(old.style === 'link' ? { linkText: patch.linkText } : {}),
+              }
+              native.updateLongReadPost('', post, done, fail)
+            }
+          }),
+          45000,
+        )
+        return { ok: response }
+      }
+      if (job.op === 'move' || job.op === 'remove') return await changePost()
       if (['cover', 'background'].includes(job.op)) return await changeSetting()
       if (job.op === 'upload') {
         const { mime, name } = job.file
@@ -1263,6 +1507,7 @@ export function inEditor(job, realm = globalThis) {
       }
       const position = rows.length
       const post = encode(job.block, id, titleText)
+      if (job.op === 'replace') return await changePost(post)
       const userId = localStorage.getItem('userId')
       must(userId, 'Войдите в HSE Design.')
       const attachments = ids.map((id) => ({ id, text: '', caption: '' }))

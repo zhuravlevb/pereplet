@@ -43,6 +43,7 @@ test('Русские и английские подсказки указываю
       'uncertain',
       'uncertainUpload',
       'manualEdit',
+      'confirmRemove',
       'anchor',
       'missing_media',
       'dirty',

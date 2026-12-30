@@ -1,12 +1,52 @@
 // The site treats the cover as a project image, not a longread post.
 // Preserve existing artwork. A new push may fill empty settings. Sync never
 // replaces or removes them. Keep file data and source URLs out of receipts.
-import { check } from './model.mjs'
+import { check, layouts } from './model.mjs'
 import { hash, fileBytes } from './bytes.mjs'
 import { blank, coverBytes, diskAppearance, validateAppearance } from './model-appearance.mjs'
 
 export function allowSiteOp(job, op) {
   if (op.action === 'append') return job.kind !== 'pull'
+  if (job.kind === 'sync') {
+    const b = job.body
+    const { edits, blocks } = b.expected
+    if (!edits) return false
+    const remoteId = b.ids[op.id]
+    const block = b.desired.blocks.find((r) => r.id === op.id)
+    if (op.action === 'move') {
+      // An insertion in the middle first appends a block, then moves its new ID.
+      const appended = b.remoteOps
+        .slice(0, b.remoteOps.indexOf(op))
+        .some((r) => r.action === 'append' && r.id === op.id)
+      return !!(
+        edits.move &&
+        block &&
+        (appended || blocks.some((r) => r.remoteId === remoteId)) &&
+        Number.isSafeInteger(op.to) &&
+        b.desired.blocks[op.to]?.id === op.id &&
+        !b.desired.blocks.some((r) => r.type === 'socials')
+      )
+    }
+    if (!remoteId || !b.bound?.includes(remoteId)) return false
+    if (op.action === 'remove') {
+      // Even if the job contains new posts, refuse to replace the entire draft.
+      return (
+        !block &&
+        edits.remove.includes(remoteId) &&
+        b.desired.blocks.some((r) => b.bound.includes(b.ids[r.id]))
+      )
+    }
+    if (op.action !== 'replace' || !block || !edits.replace.includes(remoteId)) return false
+    const row = blocks.find((r) => r.remoteId === remoteId)
+    return !!(
+      row &&
+      layouts[block.type]?.style === row.style &&
+      row.attachments.length === (block.files?.length || 0) &&
+      row.attachments.every(
+        (file, i) => file && b.files[file]?.hash && b.files[file].hash === block.media?.[i],
+      )
+    )
+  }
   if (job.kind !== 'push') return false
   if (op.action === 'siteColor') return op === job.body.remoteOps[0] && /^#[\da-f]{6}$/.test(op.value)
   if (op.action === 'siteCover')

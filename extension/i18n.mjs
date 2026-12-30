@@ -269,8 +269,12 @@ export function explain(err) {
       'Read-only project. Sign in and open a separate empty draft.',
     ),
     manualEdit: t(
-      'Pereplet может только добавить блоки в конец. Для этой правки откройте новый пустой черновик.',
-      'Pereplet can only add blocks at the end of this draft. Use an empty draft for these changes.',
+      'Pereplet не может внести все правки в этот черновик. Внесите их в редакторе или перенесите версию в новый черновик.',
+      'Pereplet cannot apply every change to this draft. Edit it in HSE Design or transfer the version to a new draft.',
+    ),
+    confirmRemove: t(
+      'Сверьте список блоков и подтвердите удаление.',
+      'Check the list of blocks and confirm removal.',
     ),
     unmatched: t(
       'Не удалось сопоставить блоки. Сохраните отдельную копию.',

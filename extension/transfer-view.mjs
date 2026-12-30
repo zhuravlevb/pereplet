@@ -10,6 +10,7 @@ import {
   execute,
   fetchAttachment,
   inspectResume,
+  needsRemovalConsent,
   planTransfer,
   plannedUploads,
   progressOf,
@@ -18,7 +19,7 @@ import {
 import { keyed } from 'lit-html/directives/keyed.js'
 import { blockFields } from './block-fields.mjs'
 import { imageFile } from './contracts.mjs'
-import { describeBlock } from './compare-fields.mjs'
+import { describeBlock, quoteNames } from './compare-fields.mjs'
 import { nativeBlock, readRemote, legacy } from './merge.mjs'
 import { bytes, date, count, blockLabel, explain } from './i18n.mjs'
 import {
@@ -173,6 +174,7 @@ async function preparePlan() {
     }
     await loadChoices(m, plan)
     m.plan = plan
+    m.confirmRemove = false
     m.step = 'review'
   } catch (e) {
     m.error = explain(e)
@@ -437,8 +439,8 @@ function selection(m) {
         ${
           m.kind === 'sync' && !model
             ? html`<p>${t(
-                'В HSE Design можно добавить новые блоки только в конец черновика.',
-                'Pereplet can only add blocks at the end of the HSE Design draft.',
+                'Сохраните правки в редакторе и закройте форму блока. Pereplet сверит черновик с локальной версией.',
+                'Save your edits and close the block form. Pereplet will compare the draft with your local version.',
               )}</p>`
             : nothing
         }
@@ -459,7 +461,7 @@ function selection(m) {
 const proposedAction = (action) =>
   ({
     append: t('Добавить блок', 'Add block'),
-    replace: t('Заменить блок', 'Replace block'),
+    replace: t('Изменить блок', 'Edit block'),
     remove: t('Убрать блок', 'Remove block'),
     move: t('Переместить блок', 'Move block'),
     title: t('Изменить название', 'Change title'),
@@ -484,21 +486,36 @@ function details(ops, doc, side, m) {
         ${(current?.background ?? null) !== op.value.background ? html`<li><span>${l('background')}</span><span class="row">${swatch(op.value.background)}${(op.value.background || '#ffffff').toUpperCase()}</span></li>` : nothing}`
     }
     const i = doc.blocks.findIndex((b) => b.id === op.id)
+    const body = (m.plan.observed || m.plan.job).body
+    const before = side === 'local' ? m.doc?.blocks : body.expected?.blocks
+    const index = before?.findIndex((b) =>
+      side === 'local' ? b.id === op.id : b.remoteId === body.ids[op.id],
+    )
+    const row = before?.[index]
     let removed
     if (op.action === 'remove') {
-      const body = m.plan.job.body
-      const before = side === 'local' ? m.doc?.blocks : body.expected?.blocks
-      const index = before?.findIndex((b) =>
-        side === 'local' ? b.id === op.id : b.remoteId === body.ids[op.id],
-      )
-      const row = before?.[index]
       if (row)
         removed =
           index +
           1 +
           '. ' +
-          (row.anchor || row.caption || row.text || row.files?.join(', ') || row.style).slice(0, 85)
+          (
+            row.anchor ||
+            row.caption ||
+            row.text ||
+            row.files?.join(', ') ||
+            row.style ||
+            blockLabel(row.type)
+          ).slice(0, 85)
     }
+    if (op.action === 'replace' && row && i >= 0) {
+      const current = doc.blocks[i]
+      const marks = current.type === 'quote' ? quoteNames()[current.marks || 'type3'] : null
+      return html`<li><span>${proposedAction(op.action)}</span><span>${index + 1}. ${blockLabel(current.type)}${marks ? ', ' + marks : ''}</span></li>`
+    }
+    if (op.action === 'move' && i >= 0)
+      return html`<li><span>${proposedAction(op.action)}</span><span>${blockLabel(doc.blocks[i].type)}
+        ${t('на место ', 'to position ')}${op.to + 1}</span></li>`
     return html`<li><span>${proposedAction(op.action)}</span><span>
        ${i >= 0 ? i + 1 + '. ' + blockLabel(doc.blocks[i].type) : op.action === 'title' ? op.title : removed || op.id || ''}</span></li>`
   })}</ul>`
@@ -523,7 +540,8 @@ function review(m) {
   const progress = progressOf(plan.observed || job)
   const unresolved = conflicts.some((c) => !c.choice)
   const weight = (field) => bytes(uploads.reduce((sum, row) => sum + (row?.[field] || 0), 0))
-  const ready = plan.ready && !missing && !m.applying && !m.error
+  const consent = needsRemovalConsent(plan.observed || job)
+  const ready = plan.ready && !missing && !m.applying && !m.error && (!consent || m.confirmRemove)
   return html`<div class="transfer-grid">
     <article class="surface-pane fields review">
       <h2>${resumable ? t('Проверка перед продолжением', 'Check before resuming') : t('Проверка переноса', 'Review transfer')}</h2>
@@ -595,6 +613,23 @@ function review(m) {
       )}
       ${reason ? notice(explain(reason), reason === 'same' ? '' : 'warn') : nothing}
       ${m.error ? notice(m.error, 'warn') : nothing}
+      ${
+        consent && plan.ready && !unresolved
+          ? html`<div class="stack">
+        <h3>${t('Удаление из черновика HSE Design', 'Removal from the HSE Design draft')}</h3>
+        ${details(
+          b.remoteOps.slice(b.cursor).filter((op) => op.action === 'remove'),
+          b.desired,
+          'remote',
+          m,
+        )}
+        <label class="type-choice"><input type="checkbox" .checked=${!!m.confirmRemove} @change=${(e) => {
+          m.confirmRemove = e.isTrusted && e.currentTarget.checked
+          nav.render()
+        }}>${t('Подтверждаю удаление из черновика', 'Confirm removal from the draft')}</label>
+      </div>`
+          : nothing
+      }
       <div class="row wrap send-actions">
         ${
           resumable
@@ -654,6 +689,7 @@ function review(m) {
 }
 async function run(m) {
   if (s.running || s.busy || !m.plan.ready || m.error) return
+  if (needsRemovalConsent(m.plan.observed || m.plan.job) && !m.confirmRemove) return
   const { job } = m.plan
   s.running = true
   m.applying = true
@@ -672,7 +708,7 @@ async function run(m) {
         },
         () => m.stop,
       )
-      await execute(job, io)
+      await execute(job, { ...io, confirmRemove: m.confirmRemove === true })
     })
   } catch (e) {
     m.error = explain(e)
