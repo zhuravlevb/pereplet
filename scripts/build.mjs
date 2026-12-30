@@ -89,12 +89,12 @@ for (const [lang, action, description] of [
   [
     'ru',
     'Открыть Pereplet',
-    'Локальная библиотека презентаций с версиями, превью и переносом блоков в черновик HSE Design по вашему подтверждению.',
+    'Собирайте презентации на компьютере, сравнивайте версии и переносите блоки в черновик HSE Design после проверки.',
   ],
   [
     'en',
     'Open Pereplet',
-    'Local presentation library with version history, previews and user-confirmed transfers to HSE Design drafts.',
+    'Build presentations on your computer, compare versions and review blocks before sending them to an HSE Design draft.',
   ],
 ]) {
   fs.mkdirSync(dest + '_locales/' + lang, { recursive: true })

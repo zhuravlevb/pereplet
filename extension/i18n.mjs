@@ -95,7 +95,7 @@ export const labels = (key) =>
     confirmed: t('Блок проверен', 'Block verified'),
     reconciled: t('Результат проверен', 'Result verified'),
     saved: t('Версия сохранена', 'Version saved'),
-    running: t('В процессе', 'In progress'),
+    running: t('Идёт перенос', 'In progress'),
     done: t('Перенос завершён', 'Transfer complete'),
     paused: t('На паузе', 'Paused'),
     stopped: t('Остановлено', 'Stopped'),
@@ -132,6 +132,35 @@ export const labels = (key) =>
 export function explain(err) {
   const key = typeof err === 'string' ? err : err?.message
   const text = {
+    chooseFiles: t('Сначала выберите файлы.', 'Choose files first.'),
+    missingMedia: t(
+      'В редакторе нет доступной копии изображения.',
+      'The editor has no accessible copy of this image.',
+    ),
+    localEditor: t(
+      'Не удалось сохранить черновик в браузере. Проверьте свободное место.',
+      'Could not save this draft in the browser. Check available storage.',
+    ),
+    exists: t('Этот черновик уже создан. Откройте журнал.', 'This draft already exists. Open Activity.'),
+    upload: t(
+      'Проверьте, сохранилось ли изображение в черновике.',
+      'Check whether the draft contains the image.',
+    ),
+    position: t('Выберите место в списке блоков.', 'Choose a position in the block list.'),
+    anchor: t(
+      'Выберите другое название для пункта меню. Такое уже есть.',
+      'Use a different menu label. That one is taken.',
+    ),
+    empty: t('Заполните пустое поле.', 'Fill in the empty field.'),
+    text: t('Проверьте символы в тексте и разметку.', 'Check the text and markup.'),
+    title: t('Введите название до 150 знаков.', 'Enter a title of up to 150 characters.'),
+    id: t('У каждого блока должен быть свой ID.', 'Each block needs a unique ID.'),
+    git: t('Проверьте историю Git в папке презентации.', 'Check the Git history in the presentation folder.'),
+    dimensions: t(
+      'Проверьте размер и пропорции изображения.',
+      'Check the image dimensions and aspect ratio.',
+    ),
+    branch: t('Откройте линейную историю в ветке main.', 'Use the linear history on the main branch.'),
     noKey: t('Введите ключ из файла extension.key.', 'Enter the key from extension.key.'),
     unauthorized: t(
       'Ключ не подошёл. Скопируйте его из extension.key.',
@@ -143,43 +172,46 @@ export function explain(err) {
     ),
     serverError: t('Проверьте соединение и повторите.', 'Check your connection and try again.'),
     timeout: t(
-      'Ответ задерживается. Обновите состояние перед повтором.',
-      'Response timed out. Refresh before retrying.',
+      'Сервер долго не отвечает. Обновите страницу и проверьте, что сохранилось.',
+      'The server took too long to respond. Refresh and check what was saved before you try again.',
     ),
     path: t('Проверьте имя и расположение файла.', 'Check the file name and path.'),
     locked: t(
-      'Проект занят. Повторите после завершения записи.',
-      'Project is busy. Wait until saving finishes.',
+      'Pereplet сохраняет эту работу. Дождитесь окончания и попробуйте снова.',
+      'Pereplet is saving the project. Try again when it finishes.',
     ),
     stale: t(
-      'Данные изменились. Обновите просмотр и сравните версии.',
-      'Data has changed. Refresh and compare versions.',
+      'Работа изменилась. Обновите страницу и сравните версии.',
+      'The project changed. Refresh and compare versions.',
     ),
-    dirty: t('Сохраните правки отдельной версией.', 'Save current changes as a separate version first.'),
+    dirty: t(
+      'Сначала сохраните текущие правки как отдельную версию.',
+      'Save current changes as a separate version first.',
+    ),
     staged: t(
-      'В индексе Git уже есть изменения этого файла.',
-      'Git already has staged changes to this file.',
+      'В Git уже подготовлены изменения этого файла. Проверьте их перед сохранением.',
+      'Review the changes already staged for this file in Git.',
     ),
     stale_media: t(
       'Обновите копии изображений перед переносом.',
-      'Prepare new image copies before transfer.',
+      'Update the image copies before transferring.',
     ),
     tab: t(
       'Нажмите значок Pereplet во вкладке HSE Design и проверьте проект ещё раз.',
       'Click Pereplet on the HSE Design tab and check the project again.',
     ),
     missing: t('Работа не найдена. Обновите библиотеку.', 'Project not found. Refresh the library.'),
-    noFolder: t('Подключите доступную папку библиотеки.', 'Connect an available library folder.'),
+    noFolder: t('Подключите папку библиотеки в настройках.', 'Connect a library folder in Settings.'),
     secret: t(
-      'Возможный секрет. Проверьте файлы и историю Git.',
-      'Possible credential. Check the files and Git history.',
+      'В файлах или истории Git может быть ключ доступа. Проверьте их перед отправкой.',
+      'A file or Git commit may contain an access key. Check before sharing.',
     ),
     notEmpty: t(
-      'Черновик занят. Выберите пустой или откройте сверку связанной работы.',
-      'Draft has content. Choose an empty draft or compare the linked project.',
+      'В черновике уже есть блоки. Выберите пустой или нажмите «Сверить изменения» для связанной работы.',
+      'This draft already has blocks. Choose an empty draft or use Compare changes for a linked project.',
     ),
     differentTitle: t(
-      'Укажите в редакторе такое же название, как у версии Pereplet, и повторите проверку.',
+      'Названия различаются. Скопируйте название из Pereplet в черновик и проверьте ещё раз.',
       'Set the editor title to match this Pereplet version and check again.',
     ),
     readOnly: t(
@@ -187,24 +219,24 @@ export function explain(err) {
       'Read-only project. Sign in and open a separate empty draft.',
     ),
     manualEdit: t(
-      'Адаптер HSE поддерживает добавление в конец. Для этих изменений используйте отдельный пустой черновик.',
-      'The HSE adapter supports appending only. Use a separate empty draft for these changes.',
+      'Pereplet может только добавить блоки в конец. Для этой правки откройте новый пустой черновик.',
+      'Pereplet can only add blocks at the end of this draft. Use an empty draft for these changes.',
     ),
     unmatched: t(
       'Не удалось сопоставить блоки. Сохраните отдельную копию.',
       'Block matching failed. Save a separate copy.',
     ),
     ambiguous: t(
-      'Блоки нельзя сопоставить однозначно. Проверьте редактор.',
-      'Ambiguous block mapping. Check the editor.',
+      'У блока несколько совпадений. Проверьте порядок и содержимое в редакторе.',
+      'More than one block matches. Check the order and content in the editor.',
     ),
     uncertain: t(
-      'Ответ не подтверждён. Проверьте фактическое состояние перед продолжением.',
-      'Result not confirmed. Inspect the actual state before resuming.',
+      'Неясно, что сохранилось. Проверьте черновик и локальную версию, прежде чем продолжить.',
+      'Pereplet could not confirm what was saved. Check the draft and local version before resuming.',
     ),
     uncertainUpload: t(
-      'Загрузчик не вернул ID. Проверьте файлы в редакторе. Повтор автоматически не выполняется.',
-      'The upload returned no ID. Check the files in the editor. No automatic retry.',
+      'Сайт не вернул ID файла. Проверьте его в редакторе. Pereplet не станет загружать файл повторно.',
+      'The site did not return a file ID. Check the editor. Pereplet will not upload the file again.',
     ),
     stopped: t('Перенос на паузе. Продолжить можно из журнала.', 'Transfer paused. Resume it from Activity.'),
     target: t(
@@ -215,12 +247,15 @@ export function explain(err) {
       'Уже есть незавершённый перенос. Откройте журнал.',
       'Transfer already in progress. Open Activity.',
     ),
-    invalid: t('Исправьте замечания перед переносом.', 'Resolve issues before transferring.'),
+    invalid: t(
+      'Перед переносом исправьте ошибки на вкладке «Превью».',
+      'Fix the issues shown in Preview before transferring.',
+    ),
     incomplete: t(
       'Часть блоков недоступна. Проверьте исходную работу.',
       'Some blocks are unavailable. Check the source.',
     ),
-    same: t('Версии совпадают. Записывать нечего.', 'Versions match. Nothing to write.'),
+    same: t('Версии совпадают. Изменений нет.', 'Versions match. No changes to apply.'),
     unsupported: t('Неподдерживаемый блок', 'Unsupported block'),
     count: t('Нужно от 1 до 100 блоков.', 'Use 1 to 100 blocks.'),
     background: t('Введите цвет в формате #123ABC.', 'Use a hex color such as #123ABC.'),
@@ -239,7 +274,10 @@ export function explain(err) {
       'This presentation already has a cover. Choose Replace cover.',
     ),
     missing_media: t('Добавьте недостающее изображение.', 'Add the missing image.'),
-    collision: t('Имена файлов совпадают без учёта регистра.', 'File names differ only by case.'),
+    collision: t(
+      'У файлов совпадают имена. Переименуйте один из них. Одной смены регистра недостаточно.',
+      'These file names match. Rename one using more than a change of case.',
+    ),
     duplicate: t('ID уже занят. Обновите библиотеку.', 'ID already exists. Refresh the library.'),
     size: t('Файл превышает лимит.', 'File exceeds the size limit.'),
     unsafe_zip: t('Архив не прошёл проверку.', 'Archive failed safety checks.'),
@@ -254,19 +292,84 @@ export function explain(err) {
       'Animation changed after compression. Check the original.',
     ),
     image: t('Проверьте формат изображения и имя файла.', 'Check the image format and file name.'),
-    payload: t('Проверьте типы и формат полей.', 'Check field types and format.'),
+    payload: t(
+      'Проверьте, что вы заполнили все обязательные поля в нужном формате.',
+      'Check field types and format.',
+    ),
     json: t('Проверьте JSON проекта.', 'Check the project JSON.'),
     length: t('Текст превышает лимит.', 'Text exceeds the length limit.'),
     schema: t('Проверьте формат блока.', 'Check the block format.'),
     disk: t('Проверьте доступ к диску и свободное место.', 'Check disk space and access.'),
-    clipboard: t('Выделите путь и скопируйте вручную.', 'Select the path and copy it manually.'),
+    clipboard: t('Выделите текст и скопируйте вручную.', 'Select the text and copy it manually.'),
   }[key]
   const detail = err?.detail || key
+  if (
+    locale === 'ru' &&
+    err?.detail &&
+    [
+      'invalid',
+      'length',
+      'text',
+      'path',
+      'unsafe_zip',
+      'unsafe_git',
+      'dimensions',
+      'collision',
+      'weight',
+      'image',
+      'empty',
+    ].includes(key)
+  )
+    return err.detail
   if (text) return text
   if (locale === 'ru') return detail || 'Проверьте данные и повторите действие.'
-  if (/HSE-|редактор|черновик|HTTP/.test(detail))
-    return (
-      'Check the HSE editor, sign-in and draft state. ' + (detail.match(/HSE-[\w-]+|HTTP \d+/)?.[0] || '')
-    )
-  return 'Check the file, block format and connection, then try again.'
+  const position = /^Блок (\d+)/.exec(detail)?.[1]
+  const prefix = position ? 'Block ' + position + '. ' : ''
+  const limit = /зн\. при лимите (\d+)|до (\d+) знаков/.exec(detail)
+  if (limit) return prefix + 'Use up to ' + (limit[1] || limit[2]) + ' characters in this field.'
+  const source = /(?:project|blocks)\.json/.exec(detail)?.[0]
+  if (source) return 'Check ' + source + ' in the presentation folder.'
+  // The upstream validator is also used outside Pereplet and returns
+  // Russian errors. Translate its user-facing cases at the UI boundary.
+  for (const [pattern, message] of [
+    [/HSE-/, 'The editor changed. Refresh the draft and reopen Pereplet.'],
+    [
+      /не ответил|не подтвердил|не появился|отличается от плана|вложений/,
+      'Check which blocks and images the editor saved before you try again.',
+    ],
+    [/изменился|вкладка/, 'Reopen the original draft and compare the latest changes.'],
+    [/соавтор/, 'Use a draft without co-authors. You can add them after the transfer.'],
+    [/одноязычный|LMS/, 'Use a single-language draft with no access restrictions, outside LMS.'],
+    [/уже есть блоки/, 'Choose an empty draft. This one already has blocks.'],
+    [
+      /загрузить|изображения с площадки|отклонил файл|идентификатор файла/,
+      'Check the image in the editor before you try again.',
+    ],
+    [
+      /редактор|черновик|лонгрид|HTTP|Войдите/i,
+      'Check that you are signed in and have the right project open in HSE Design.',
+    ],
+    [/пункт меню повторяется/, 'Each menu label must be unique.'],
+    [/цвет задаётся/, 'Choose a hex color such as #123ABC.'],
+    [
+      /h3|разметки|тег|HTML/,
+      'Only paired h3, b, strong, i and em tags and plain br line breaks are supported.',
+    ],
+    [/нужен непустой текст/, 'Enter some text.'],
+    [/обычный текст/, 'Remove angle brackets or unsupported formatting.'],
+    [/нужно файлов/, 'Check how many images this block needs.'],
+    [
+      /разрешение|отношение ширины/,
+      'Use up to 5262 pixels on the long side and 3720 on the short side. The width must be at least 60% of the height.',
+    ],
+    [/16 МиБ/, 'Choose an intact file up to 16 MiB.'],
+    [/формат файла|имя JPG/, 'Choose a valid JPG, PNG or GIF file and use its name without the path.'],
+    [/JSON|версия формата|неизвестное поле/, 'Check the project JSON and use format version 1.'],
+    [/блоков за импорт/, 'Use 1 to 100 blocks.'],
+  ])
+    if (pattern.test(detail)) {
+      const code = String(detail).match(/HSE-[\w-]+|HTTP \d+/)?.[0]
+      return prefix + message + (code ? ' ' + code : '')
+    }
+  return prefix + 'Check the project files and connection, then try again.'
 }

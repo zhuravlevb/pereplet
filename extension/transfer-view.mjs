@@ -53,8 +53,8 @@ const bindingHint = () =>
   )
 const modelHint = () =>
   t(
-    'Тестовый редактор в этом браузере. Ничего не отправляется на сайт.',
-    'Test editor in this browser. Nothing is sent to the site.',
+    'Учебный черновик хранится в этом браузере. Pereplet ничего не отправляет на сайт.',
+    'This test draft stays in your browser. Pereplet sends nothing to the site.',
   )
 function getEditor(mode, id) {
   if (mode === 'model') return new ModelEditor(store, id)
@@ -183,14 +183,14 @@ function chooseTab(m) {
   const push = m.kind === 'push'
   dialog(
     push
-      ? t('Выберите пустой черновик', 'Choose an empty draft')
+      ? t('Откройте пустой черновик', 'Choose an empty draft')
       : t('Выберите проект на HSE Design', 'Choose a project on HSE Design'),
     html`
        ${
          push
            ? html`<p>${t('Войдите на hsedesign.ru и создайте пустой черновик с этим названием.', 'Sign in at hsedesign.ru and create an empty draft with this title.')}</p>
          <strong class="draft-title">${title}</strong>
-         <p>${t('Откройте черновик и нажмите на значок Pereplet в панели браузера. Затем вернитесь к переносу.', 'Open the draft and click Pereplet in the browser toolbar. Then return here to review the transfer.')}</p>`
+         <p>${t('На вкладке черновика нажмите значок Pereplet в панели браузера. Затем проверьте список блоков.', 'Open the draft and click Pereplet in the browser toolbar. Then return here to review the transfer.')}</p>`
            : html`<p>${bindingHint()}</p>`
        }
       `,
@@ -226,7 +226,7 @@ function appearanceHelp(m) {
     }
     ${
       background
-        ? html`<p>${t('Скопируйте цвет и задайте его для фона презентации в редакторе.', 'Copy the color and use it for the page background in the editor.')}</p>
+        ? html`<p>${t('Вставьте код цвета в настройках фона презентации.', 'Paste this color code into the page background settings.')}</p>
       <div class="row wrap">
         ${btn('copy', t('Скопировать цвет', 'Copy color'), () => clipboard(background), 'flat')}
         <span class="row">${swatch(background)}<code>${background.toUpperCase()}</code></span>
@@ -253,12 +253,12 @@ function selection(m) {
     !model && !m.selected
       ? m.kind === 'push'
         ? t(
-            'Понадобится пустой черновик. Покажем, как его выбрать.',
-            'You’ll need an empty draft. See how to select one.',
+            'Сначала выберите пустой черновик. По кнопке откроется инструкция.',
+            'You need an empty draft first. This button shows how to select one.',
           )
         : bindingHint()
       : t(
-          'Вы увидите список изменений. Pereplet дождётся вашего подтверждения.',
+          'Сначала проверьте список изменений. Затем подтвердите перенос.',
           'Review the changes before you confirm the transfer.',
         )
   return html`<div class="transfer-grid">
@@ -355,8 +355,8 @@ function selection(m) {
             m.kind === 'push'
               ? notice(
                   t(
-                    'Название черновика должно совпадать с названием презентации. Если в нём уже есть блоки, выберите другой.',
-                    'The draft title must match the presentation title. If the draft already has blocks, choose a different one.',
+                    'Нужен пустой черновик с тем же названием, что и у презентации.',
+                    'Use an empty draft with the same title as your presentation.',
                   ),
                 )
               : nothing
@@ -365,8 +365,8 @@ function selection(m) {
         ${
           m.kind === 'sync' && !model
             ? html`<p>${t(
-                'Для записи доступны только новые блоки в конце черновика.',
-                'Only new blocks at the end of the draft can be written.',
+                'В HSE Design можно добавить новые блоки только в конец черновика.',
+                'Pereplet can only add blocks at the end of the HSE Design draft.',
               )}</p>`
             : nothing
         }
@@ -384,6 +384,14 @@ function selection(m) {
     </aside>
   </div>`
 }
+const proposedAction = (action) =>
+  ({
+    append: t('Добавить блок', 'Add block'),
+    replace: t('Заменить блок', 'Replace block'),
+    remove: t('Убрать блок', 'Remove block'),
+    move: t('Переместить блок', 'Move block'),
+    title: t('Изменить название', 'Change title'),
+  })[action] || l(action)
 const actionName = (m) =>
   m.kind === 'sync'
     ? t('Применить изменения', 'Apply changes')
@@ -416,7 +424,7 @@ function details(ops, doc, side, m) {
           '. ' +
           (row.anchor || row.caption || row.text || row.files?.join(', ') || row.style).slice(0, 85)
     }
-    return html`<li><span>${l(op.action)}</span><span>
+    return html`<li><span>${proposedAction(op.action)}</span><span>
        ${i >= 0 ? i + 1 + '. ' + blockLabel(doc.blocks[i].type) : op.action === 'title' ? op.title : removed || op.id || ''}</span></li>`
   })}</ul>`
 }
@@ -451,8 +459,16 @@ function review(m) {
         resumable
           ? notice(
               t(
-                'Версия и черновик сверены. Уже выполнено ' + progress.count + ' из ' + progress.total + '.',
-                'Version and draft checked. Completed ' + progress.count + ' of ' + progress.total + '.',
+                'Pereplet сверил версию с черновиком. Готово ' +
+                  progress.count +
+                  ' из ' +
+                  progress.total +
+                  '.',
+                'Pereplet checked the draft against the saved version. Completed ' +
+                  progress.count +
+                  ' of ' +
+                  progress.total +
+                  '.',
               ),
             )
           : nothing
@@ -533,8 +549,8 @@ function review(m) {
           m.mode === 'model'
             ? modelHint()
             : t(
-                'Проверьте аккаунт и открытую работу. Запись касается только указанных блоков. Редактор не будет перезагружен автоматически.',
-                'Check your account and the open project. Only listed blocks will be written. The editor will not reload automatically.',
+                'Проверьте аккаунт и открытую работу. Pereplet перенесёт только блоки из списка. Обновить вкладку редактора нужно вручную.',
+                'Check the account and project. Pereplet will transfer only the listed blocks. Refresh the editor tab yourself when you finish.',
               )
         }</p>
         ${b.expected ? html`<small class="meta-pair"><code>${last(job.target)}</code><span>${b.expected.writable ? t('Черновик доступен', 'Draft available') : t('Только чтение', 'Read only')}</span></small>` : nothing}
@@ -545,7 +561,7 @@ function review(m) {
         unresolved
           ? notice(
               t(
-                'Выберите вариант для каждого расхождения. Затем проверьте список изменений.',
+                'Выберите, какие правки оставить, и проверьте итоговый список.',
                 'Choose a version for each conflict, then check the list of changes.',
               ),
             )
@@ -555,7 +571,7 @@ function review(m) {
             ].map(([side, ops]) =>
               ops.length
                 ? html`<div class="surface-pane notes">
-        <h3>${l(side)} (${ops.length})</h3>${details(ops, b.desired, side, m)}
+        <h3>${l(side)}</h3>${details(ops, b.desired, side, m)}
       </div>`
                 : nothing,
             )
@@ -636,8 +652,8 @@ function progress(m) {
          model
            ? modelHint()
            : t(
-               'После переноса сохраните ручные правки в редакторе и обновите его вкладку. Проверьте вложения и оформление.',
-               'After transfer, save manual editor changes, refresh the editor tab and check the attachments and layout.',
+               'Если вы что-то меняли в редакторе, сохраните правки. После переноса обновите вкладку и проверьте изображения и оформление.',
+               'Save any manual edits in the editor. After the transfer, refresh the tab and check the images and layout.',
              )
        }</p>
        ${
@@ -740,8 +756,8 @@ async function jobDetails(id) {
         ? html`
       ${notice(
         t(
-          'Перед продолжением сравните версию и состояние редактора. Прежние записи останутся на месте.',
-          'Before resuming, check the version and editor state. Existing writes will be preserved.',
+          'Pereplet сверит черновик с выбранной версией. Блоки, которые уже перенесены, останутся на месте.',
+          'Pereplet will check the draft against the selected version. Blocks already transferred will stay in place.',
         ),
       )}
       ${btn(
@@ -787,7 +803,7 @@ export function activityView() {
     <div class="row hero"><h1>${l('journal')}</h1>${btn('refresh-cw', l('refresh'), journal, 'surface')}</div>
     <div class="activity-grid">
       <section class="stack">
-        ${!s.activity.length ? html`<div class="empty"><h2>${t('Здесь появятся операции переноса', 'Transfers will appear here')}</h2></div>` : nothing}
+        ${!s.activity.length ? html`<div class="empty"><h2>${t('Здесь появится история переносов', 'Transfers will appear here')}</h2></div>` : nothing}
         ${s.activity.map(
           (job) => html`<button type="button" class="log" @click=${() => act(() => jobDetails(job.id))}>
           ${icon(job.state === 'done' ? 'circle-check' : job.state === 'stopped' ? 'square' : 'circle-alert')}

@@ -380,7 +380,7 @@ def test_ui(page, service, settings):
         expect(page.locator(".card")).to_have_count(8)
         folders = page.get_by_role("combobox", name="Фильтр по папке")
         folders.select_option("study")
-        page.get_by_text("В папке пока нет презентаций").wait_for()
+        page.get_by_text("Здесь пока нет презентаций").wait_for()
         shot("16-empty-library")
         folders.select_option("works")
         page.get_by_role("combobox", name="Сортировка").select_option("name")
@@ -601,7 +601,7 @@ def test_ui(page, service, settings):
         ) == next(a["copy"] for a in previous["validation"]["assets"] if a["name"] == "field.png")
         btn("Перенос").click()
         btn("Сверить изменения").click()
-        page.get_by_text("Версии совпадают. Записывать нечего.").wait_for()
+        page.get_by_text("Версии совпадают. Изменений нет.").wait_for()
         expect(btn("Применить изменения")).to_be_disabled()
         assert len(service.journal.jobs()) == 2
         btn("Журнал").click()

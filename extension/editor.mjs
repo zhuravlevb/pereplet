@@ -9,20 +9,20 @@ export async function inEditor(job, realm = globalThis) {
   class Stop extends Error {}
   function must(ok, msg) { if (!ok) throw new Stop(msg) }
   const changed = code => 'Не удалось распознать редактор [HSE-'+code+']. Обновите страницу черновика и откройте расширение заново.'
-  const conflict = 'Проект изменился. Остановил импорт, чтобы не смешать версии.'
+  const conflict = 'Проект изменился. Перенос остановлен. Сравните версии перед продолжением.'
   const delay = ms => new Promise(resolve=>setTimeout(resolve, ms))
   const id = job.project
   function guard() {
     must(location.origin === 'https://hsedesign.ru' && /^[a-f0-9]{32}$/i.test(id)
       && (article ? /^\/project\/(?:[^/]+-)?([0-9a-f]{32})\/?$/i.exec(location.pathname)?.[1] === id
-        : location.pathname.replace(/\/$/,'') === '/edit/' + id), 'Исходная вкладка перешла на другую страницу.')
+        : location.pathname.replace(/\/$/,'') === '/edit/' + id), 'Вкладка открыла другую страницу. Вернитесь к черновику и нажмите значок Pereplet.')
     if (!article) must(document.querySelector('#root .project-edit-longread'), 'Откройте редактируемый лонгрид и дождитесь его загрузки.')
   }
   async function deadline(p, ms) {
     let timer
     try {
       return await Promise.race([p, new Promise((_,reject)=>{
-        timer=setTimeout(()=>reject(new Stop('Сайт не ответил вовремя. Проверьте фактическое состояние черновика.')),ms)
+        timer=setTimeout(()=>reject(new Stop('Сайт не ответил вовремя. Проверьте, что сохранилось в черновике.')),ms)
       })])
     } finally { clearTimeout(timer) }
   }
@@ -78,7 +78,7 @@ export async function inEditor(job, realm = globalThis) {
       return res.json()
     }
     function draft(p) {
-      must(p?.projectId===id && /^[a-f0-9]{32}$/i.test(p.longreadId) && p.status === 0, 'Выберите неопубликованный черновик со статусом 0.')
+      must(p?.projectId===id && /^[a-f0-9]{32}$/i.test(p.longreadId) && p.status === 0, 'Откройте неопубликованный черновик.')
       must(!p.isBook && !p.isPaidContent && !p.isProtected && !p.isBilingual &&
         ['container','fluid'].includes(p.projectType || p.longread?.viewType || 'container') &&
         !(p.teams||[]).some(t=>t?.moderationType===3) &&
@@ -121,7 +121,7 @@ export async function inEditor(job, realm = globalThis) {
       if (job.op === 'media') {
         must(job.stamp === stamp && safeID(job.fileId), conflict)
         const item = rows.flatMap(r=>r.attachments||[]).find(a=>identity(a)===job.fileId)
-        const reason = 'Не удалось прочитать доступную копию изображения.'
+        const reason = 'Не удалось получить копию изображения с площадки.'
         must(Array.isArray(item?.files),reason)
         // Accept only an actual, unsigned HTTPS rendition returned by GetMany.
         // Never reconstruct a file URL or forward an editor credential.
@@ -170,7 +170,7 @@ export async function inEditor(job, realm = globalThis) {
     const fileId = v => typeof v==='string' && /^[A-Za-z0-9_-]{1,160}$/.test(v)
     if(job.op==='upload') {
       const {mime,name,base64}=job.file
-      must(['image/jpeg','image/png','image/gif'].includes(mime) && base64.length <= 22369624, 'Неверный файл.')
+      must(['image/jpeg','image/png','image/gif'].includes(mime) && base64.length <= 22369624, 'Проверьте размер и формат изображения.')
       const bin=atob(base64)
       const bytes=new Uint8Array(bin.length)
       for(let i=0;i<bytes.length;i++) bytes[i]=bin.charCodeAt(i)
@@ -259,11 +259,11 @@ export async function inEditor(job, realm = globalThis) {
         return attachment?.fileContainerId === file || attachment?.file?.fileId===file
       }), 'Не удалось сверить порядок вложений. Проверьте черновик.')
       must(markup(saved.text)===markup(text) && clean(saved.caption)===clean(caption) &&
-        clean(saved.anchorText)===clean(anchor),'Сохранённый текст, подпись или пункт меню отличается от плана.')
+        clean(saved.anchorText)===clean(anchor),'Содержимое блока отличается от плана. Проверьте текст, подпись и пункт меню.')
       return {ok:true,count:next.length,stamp:await fingerprint(next)}
     }
     throw new Stop('Блок пока не появился целиком. Проверьте черновик вручную перед повтором.')
   } catch(e) {
-    return {ok:false,error:e instanceof Stop ? e.message : 'Операция не подтверждена. Проверьте соединение и версию редактора.'}
+    return {ok:false,error:e instanceof Stop ? e.message : 'Редактор не подтвердил запись. Проверьте черновик и соединение.'}
   }
 }

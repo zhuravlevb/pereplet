@@ -69,9 +69,9 @@ export function saveChanges(doc) {
   dialog(
     l('save'),
     html`
-    <p>${t('На диске есть изменения. Проверьте список перед сохранением.', 'Files changed on disk. Check the list before saving.')}</p>
+    <p>${t('Эти файлы изменились на диске. Проверьте, что сохранить в версии.', 'These files changed on disk. Check the list before saving this version.')}</p>
     <ul class="paths">${paths.map((name) => html`<li>${name} ${doc.staged?.includes(name) ? t('· в индексе', '· staged') : ''}</li>`)}</ul>
-    ${input(t('Название версии', 'Version name'), 'title', t('Сохранены изменения на диске', 'Saved external changes'), 180)}`,
+    ${input(t('Название версии', 'Version name'), 'title', t('Правки из рабочей папки', 'Saved external changes'), 180)}`,
     l('save'),
     async (data) => {
       await api.action(doc, 'versions', { paths, title: data.get('title') })
@@ -124,7 +124,7 @@ function mediaDialog() {
     ${assets.map(
       (a) => html`<div class="detail">
       <h3>${a.name}</h3>${a.is_cover ? html`<small>${l('cover')}</small>` : nothing}
-      <span class="row muted">${a.received ? t('Копия с площадки', 'Site copy') : t('Оригинал', 'Original')} <span>${bytes(a.original_bytes)}</span></span>
+      <span class="row muted">${a.received ? t('Копия с HSE Design', 'Copy from HSE Design') : t('Оригинал', 'Original')} <span>${bytes(a.original_bytes)}</span></span>
       ${
         a.error
           ? html`<div class="warning">${issueLabel({ message: a.error, code: a.code })}</div>`
@@ -133,7 +133,7 @@ function mediaDialog() {
     </div>`,
     )}
   </div>`,
-    need.length ? t('Обновить копии', 'Prepare copies') : null,
+    need.length ? t('Обновить копии', 'Update copies') : null,
     async () => {
       await api.action(s.doc, 'optimize', { names: need })
       await openProject(s.doc)
@@ -187,7 +187,7 @@ function editBlock(i, add = false) {
       <label class="field"><span>${blockLabel(type)} ${b.format ? '· HTML' : ''}</span>
         <textarea name="text" maxlength=${type === 'text' ? 2400 : 800} .value=${b.text || ''} required autofocus></textarea>
       </label>
-      ${type === 'heading' ? html`<label class="field"><span>${t('Цвет фона', 'Background color')}</span><input type="color" name="color" .value=${b.color || '#151515'}></label>` : nothing}
+      ${type === 'heading' ? html`<label class="field"><span>${t('Фон заголовка', 'Heading background')}</span><input type="color" name="color" .value=${b.color || '#151515'}></label>` : nothing}
     `
         : html`
       ${
@@ -229,7 +229,7 @@ function editBlock(i, add = false) {
       <label class="field"><span>${t('Подпись', 'Caption')}</span><textarea rows="3" name="caption" maxlength="200" .value=${b.caption || ''}></textarea></label>
     `
     }
-    <label class="field"><span>${t('Пункт меню', 'Anchor')}</span><input name="anchor" maxlength="60" .value=${b.anchor || ''}></label>
+    <label class="field"><span>${t('Пункт меню', 'Menu label')}</span><input name="anchor" maxlength="60" .value=${b.anchor || ''}></label>
     ${input(t('Название версии', 'Version name'), 'message', message, 180)}`,
     l('save'),
     async (data) => {
@@ -328,7 +328,7 @@ function outline() {
   const blocks = s.doc.blocks
   return html`<aside class="outline structure">
     <div class="row aside-title"><h2>${t('Структура', 'Outline')}</h2><span class="muted">${blocks.length}</span></div>
-    ${!s.offline && blocks.length > 1 ? html`<span id="grip-help" hidden>${t('Перетащите блок, выберите место по нажатию или перемещайте клавишами вверх и вниз.', 'Drag the block, click to choose a position, or use the up and down arrow keys.')}</span>` : nothing}
+    ${!s.offline && blocks.length > 1 ? html`<span id="grip-help" hidden>${t('Перетащите блок мышью, нажмите на ручку и выберите место или используйте стрелки вверх и вниз.', 'Drag the block, click to choose a position, or use the up and down arrow keys.')}</span>` : nothing}
     <nav aria-label=${t('Блоки презентации', 'Presentation blocks')}>${blocks.map(
       (b, i) => html`<div class="line ${s.selected === i ? 'selected' : ''}">
       ${s.offline ? nothing : handle(s.doc, i)}
@@ -433,8 +433,8 @@ function restore() {
     html`
     <p class="meta-pair">${versionLabel(sha)} <code>${sha.slice(0, 8)}</code></p>
     <p class="muted">${t(
-      'Текст и изображения вернутся в рабочую папку. Git сохранит восстановление новой версией.',
-      'Text and images will return to the working folder in a new Git commit.',
+      'Pereplet вернёт текст, изображения и оформление в рабочую папку и создаст новую версию. Остальная история сохранится.',
+      'Pereplet restores the text, images and appearance in a new version. Earlier versions stay in the history.',
     )}</p>`,
     l('restore'),
     async () => {
@@ -567,7 +567,7 @@ export function projectView() {
     ${
       doc.changed.length
         ? html`<div class="row dirty-note wrap">
-      <span>${t('Файлов с несохранёнными правками', 'Files with unsaved edits')} (${doc.changed.length})</span>
+      <span>${t('Изменённые файлы', 'Changed files')} (${doc.changed.length})</span>
       ${btn('git-commit-horizontal', l('save'), () => saveChanges(doc), 'primary')}</div>`
         : nothing
     }

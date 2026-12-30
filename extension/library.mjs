@@ -2,7 +2,7 @@ import { zipSync } from 'fflate'
 import sample from 'pereplet:sample'
 import { api } from './api.mjs'
 import { normalize, uniqueNames, parse, measure } from './model.mjs'
-import { bytes, date, count, explain } from './i18n.mjs'
+import { bytes, date, count, explain, language } from './i18n.mjs'
 import {
   s,
   nav,
@@ -133,8 +133,8 @@ function trash(doc) {
     t('Переместить в корзину?', 'Move to trash?'),
     html`<p>${doc.meta?.title || doc.title}</p>
    <p class="muted">${t(
-     'Папка и история останутся в локальной корзине. Проект на HSE Design сохранится.',
-     'Files and versions will stay in local trash. Your project on HSE Design will be preserved.',
+     'Из корзины можно вернуть всю папку вместе с историей. Работа на HSE Design останется на месте.',
+     'You can restore the folder and its history from Trash. The project on HSE Design stays where it is.',
    )}</p>`,
     l('delete'),
     async () => {
@@ -171,12 +171,12 @@ export function exportArchive(doc) {
    ${notice(
      history === 'all'
        ? t(
-           'В архив попадут все версии и оригиналы, включая удалённые позже файлы. Проверьте конфиденциальные материалы до передачи.',
-           'The archive includes every version and original, including files deleted later. Check private materials before sharing.',
+           'В ZIP войдут все версии и оригиналы, даже файлы, которые вы потом удалили. Перед отправкой проверьте, нет ли в них личных данных.',
+           'This ZIP includes all versions and originals, even files you later deleted. Check for private information before sharing.',
          )
        : t(
-           'В ZIP войдут текущие блоки, исходники и оригиналы без папки .git. При импорте Pereplet начнёт новую историю.',
-           'This ZIP contains current blocks, sources and originals without .git. Importing it starts a new history.',
+           'В ZIP войдут текущие блоки, исходники и оригиналы. Папка .git останется на компьютере. При импорте начнётся новая история.',
+           'The ZIP includes the current blocks, source files and originals. The .git folder stays on your computer. Importing this ZIP starts a new history.',
          ),
    )}`,
     t('Подготовить ZIP', 'Prepare ZIP'),
@@ -184,7 +184,7 @@ export function exportArchive(doc) {
       const include_history = history === 'all'
       const archive = await api.action(doc, 'export', { include_history }, true)
       download(archive, doc.project_id + (include_history ? '-git.zip' : '.zip'))
-      toast(t('Архив скачан', 'Archive downloaded') + ' · ' + bytes(archive.size))
+      toast(t('ZIP готов', 'ZIP ready') + ' · ' + bytes(archive.size))
     },
   )
 }
@@ -250,7 +250,7 @@ export function importDialog() {
       ${[
         ['archive', 'file-archive', t('ZIP презентации', 'Presentation ZIP')],
         ['folder', 'folder-open', t('Папка Pereplet', 'Pereplet folder')],
-        ['legacy', 'files', t('Файл .hse.json и изображения', 'A .hse.json file and images')],
+        ['legacy', 'files', t('Файл .hse.json и изображения', '.hse.json file and images')],
       ].map(([key, shape, text]) =>
         btn(
           shape,
@@ -275,7 +275,7 @@ export function importDialog() {
       mode === 'folder' && history === 'auto'
         ? notice(
             t(
-              'Браузер может скрыть папку .git. Для переноса всей истории выберите ZIP из Pereplet.',
+              'Браузер может скрыть папку .git. Чтобы перенести все версии, выберите ZIP с историей из Pereplet.',
               'The browser may hide .git. Use a Pereplet ZIP to preserve all versions.',
             ),
           )
@@ -305,17 +305,17 @@ export function importDialog() {
     <p class="muted">${
       mode === 'legacy' || history === 'fresh'
         ? t(
-            'Pereplet создаст первую версию из текущих файлов. Исходная папка и её история сохранятся.',
-            'The current files will become version one. The original folder and its history will be untouched.',
+            'Pereplet сохранит текущие файлы как первую версию. Исходная папка и её история останутся на месте.',
+            'Pereplet saves the current files as the first version. Your original folder and history stay intact.',
           )
         : t(
-            'Если истории Git нет, Pereplet создаст первую версию. Импортированная копия не связана с исходным черновиком.',
-            'Without Git history, Pereplet creates the first version. The copy has no link to the original draft.',
+            'Если истории Git нет, Pereplet создаст первую версию. У новой копии нет связи с исходным черновиком.',
+            'If there is no Git history, Pereplet creates the first version. The copy is independent of the original draft.',
           )
     }</p>`,
     l('import'),
     async () => {
-      if (!files.length) throw Error(t('Сначала выберите файлы.', 'Choose files first.'))
+      if (!files.length) throw Error('chooseFiles')
       const doc = await api.archive(selected, await fromDisk(files), mode !== 'legacy' && history === 'auto')
       s.trash = false
       s.search = ''
@@ -426,8 +426,8 @@ function tile(item) {
         <h2>${item.title}</h2>
         <span class="card-meta">${
           item.error
-            ? s.lang === 'en'
-              ? l('broken')
+            ? language() === 'en'
+              ? explain(item.error)
               : item.error
             : s.trash
               ? l('undo')
@@ -534,7 +534,7 @@ export function libraryView() {
           ? t('Ничего не найдено', 'No results')
           : s.trash
             ? t('Корзина пуста', 'Trash is empty')
-            : t('В папке пока нет презентаций', 'This folder has no presentations')
+            : t('Здесь пока нет презентаций', 'This folder has no presentations')
       }</h2>
       ${
         s.search
@@ -543,7 +543,7 @@ export function libraryView() {
               nav.render()
             })
           : !s.trash && hasFolder
-            ? btn('book-open', t('Добавить «Поле» в библиотеку', 'Add the sample'), () =>
+            ? btn('book-open', t('Добавить «Поле» в библиотеку', 'Add sample to library'), () =>
                 act(async () => {
                   await api.demo(chooseLibrary())
                   await library()

@@ -48,7 +48,7 @@ function filters() {
 function loading() {
   return html`<main class="container library loading" aria-busy="true">
     <div class="row hero"><h1>${l('library')}</h1></div>
-    <div class="row tools" role="status">${t('Открываю библиотеку…', 'Opening library…')}</div>
+    <div class="row tools" role="status">${t('Открываем библиотеку…', 'Opening library…')}</div>
     <div class="grid" aria-hidden="true">${[1, 2, 3, 4].map(() => html`<div></div>`)}</div>
   </main>`
 }
@@ -124,21 +124,21 @@ function browserSettings(start) {
       !active
         ? html`
       <p>${t(
-        'Проверяйте превью в установленном Chrome или Edge с чистым профилем. Оставьте терминал открытым.',
-        'Use your installed Chrome or Edge with a fresh profile to check previews. Keep the terminal open.',
+        'Для проверки превью Pereplet откроет ваш Chrome или Edge с временным профилем. Оставьте терминал открытым.',
+        'Pereplet checks previews in your installed Chrome or Edge with a temporary profile. Keep the terminal open.',
       )}</p>
       ${command(start + ' browser local')}
       <details class="browser-alternative">
         <summary>${t('Отдельный браузер в Docker', 'Separate browser in Docker')}</summary>
         <p>${t(
-          'Для этого режима понадобится дополнительный образ с Chromium.',
-          'This mode downloads an additional Chromium image.',
+          'При первом запуске Docker скачает отдельный браузер Chromium.',
+          'Docker downloads a separate copy of Chromium on first use.',
         )}</p>
         ${command(start + ' browser on')}
       </details>`
         : html`<p>${t(
-            'Визуальная проверка доступна. Для съёмки сайта разрешите его адрес при запуске.',
-            'Visual checks are available. Allow a site at startup to capture it.',
+            'Агент может проверить превью. Для снимков сайта укажите его адрес в команде запуска.',
+            'Your agent can check previews. To capture a site, include its address in the startup command.',
           )}</p>`
     }
     ${
@@ -180,8 +180,8 @@ function settingsView() {
         <h2>${l('server')}</h2>
         ${textStatus('127.0.0.1:8765', s.ready, l('offline'))}
         <p>${t(
-          'Откройте Docker Desktop. В папке Pereplet запустите команду и откройте extension.key по пути из терминала.',
-          'Start Docker Desktop. Run this command in the Pereplet folder, then open extension.key at the path printed in your terminal.',
+          'Запустите Docker. Выполните команду в папке Pereplet. Терминал покажет путь к файлу extension.key.',
+          'Start Docker and run this command in the Pereplet folder. The terminal will show the path to extension.key.',
         )}</p>
         ${command(start)}
         ${s.ready ? html`<details class="config-details"><summary>${t('Изменить ключ', 'Change key')}</summary>${changeKey}</details>` : changeKey}
@@ -215,8 +215,8 @@ function settingsView() {
            ${ib('copy', l('path'), () => clipboard(lib.path))}</div>`,
         )}
         <p>${t(
-          'Укажите полный путь к папке. Отключение библиотеки сохранит файлы.',
-          'Use the full folder path. Disconnecting a library keeps its files.',
+          'Укажите полный путь к папке. Если отключить библиотеку, файлы останутся на диске.',
+          'Use the full path to the folder. If you disconnect the library, the files stay on disk.',
         )}</p>
         ${command(start + ' library add ' + (windows ? '"D:\\Projects"' : '"$HOME/Projects"'))}
         ${command(start + ' library remove <id>')}
@@ -225,7 +225,7 @@ function settingsView() {
         <h2>${t('Локальные инструменты', 'Local tools')}</h2>
         ${textStatus('MCP', s.ready && s.caps?.mcp)}
         <p>${t(
-          'Подключите скилл и MCP к Codex или Claude Code. Установщик покажет список изменений до записи.',
+          'Подключите скилл и MCP к Codex или Claude Code. Перед установкой вы увидите, какие файлы изменятся.',
           'Connect the skill and MCP to Codex or Claude Code. Review the files before applying changes.',
         )}</p>
         ${command(start + ' agents install')}
