@@ -25,14 +25,20 @@ COVER = {
     "max_inline_bytes": media.MAX_TRANSFER,
     "preview": "preview_cover",
 }
-BACKGROUND = {"format": "#RRGGBB", "default": "#ffffff", "scope": "presentation", "tool": "set_background"}
+BACKGROUND = {
+    "format": "#RRGGBB",
+    "default": "#ffffff",
+    "scope": "presentation",
+    "tool": "set_background",
+    "phone": {"display": "#ffffff", "preserve_saved_color": True, "max_width": 743},
+}
 COVER_ERROR = "Для обложки нужен JPEG шириной 1140 и высотой 1600 пикселей."
 
 
 def color(value: str):
     require(
         isinstance(value, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", value),
-        "Укажите цвет шестью цифрами после #. Например, #172239.",
+        "Укажите цвет в формате #RRGGBB, например #172239.",
         "background",
     )
     return value.lower()

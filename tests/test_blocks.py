@@ -84,6 +84,17 @@ async def write_blocks(url):
                 assert caps["block_types"] == list(model.STYLES)
                 info = await call("get_block_schema")
                 assert info["styles"] == model.STYLES and set(info["once_per_project"]) == set(model.SINGLE)
+                assert info["quote_marks"] == {
+                    "type1": "Лапки “ ”",
+                    "type2": "Ёлочки « »",
+                    "type3": "Без кавычек",
+                    "default": "type3",
+                }
+                assert info["background"]["phone"] == {
+                    "display": "#ffffff",
+                    "preserve_saved_color": True,
+                    "max_width": 743,
+                }
                 fresh = await call("create_project", library_id="test", title=cases["title"])
                 project.update(library_id="test", project_id=fresh["project_id"])
                 base = await call("get_status")

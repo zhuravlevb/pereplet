@@ -68,7 +68,7 @@ def create_mcp(studio: Studio, settings: Settings, browser):
 
     @expose
     def list_libraries() -> list[dict[str, object]]:
-        """Registered folders and host-visible paths. Offline libraries remain listed."""
+        """List library folders and their paths on this computer, including disconnected libraries."""
         return studio.list_libraries()
 
     @expose
@@ -86,20 +86,27 @@ def create_mcp(studio: Studio, settings: Settings, browser):
 
     @expose
     def get_project(library_id: str, project_id: str, version: Version | None = None) -> dict[str, object]:
-        """Metadata, host path, asset checks and version. Read exact content with get_blocks."""
+        """Read project settings, the folder path, asset checks and the version. Use get_blocks for the full text."""
         return summary(studio.get(library_id, project_id, version))
 
     @expose
     def get_block_schema() -> dict[str, object]:
-        """Read the fields for each HSE Design block. Keep existing block IDs. Omit id on new blocks."""
+        """Check the 18 HSE Design block types, their fields and the quote styles. Keep existing IDs and omit id on new blocks."""
         return {
             "schema": model.SCHEMA,
             "styles": model.STYLES,
             "once_per_project": list(model.SINGLE),
+            "quote_marks": {
+                "default": "type3",
+                "type1": "Лапки “ ”",
+                "type2": "Ёлочки « »",
+                "type3": "Без кавычек",
+            },
             "rules": [
+                "Use marks to select the outer quotation marks. Keep the author's spelling, source and internal quotation marks. To link the source, supply both source and url.",
                 "Use the author's real project, card and questionnaire IDs. Do not invent references or publish a survey.",
-                "For video or external audio, use a supported HTTPS URL, not HTML. For VK, Rutube or audio use the player iframe's src. Local preview does not load external sites.",
-                "Keep one label and one decimal string per data column in every chart row. For pie and donut charts use exactly one series of nonnegative values with a positive sum.",
+                "For video or external audio, supply a supported HTTPS URL. For VK, Rutube or audio use the player iframe's src. Local preview does not load external sites.",
+                "Start each chart row with a label. Add one decimal string for each data column. For pie and donut charts use exactly one series of nonnegative values with a positive sum.",
                 "Use a single GLB or FBX with embedded resources. An optional second file supplies a JPEG or PNG poster.",
                 "Store all files directly in assets/originals. Pass basenames in files. Register and validate them before saving.",
             ],
@@ -121,7 +128,7 @@ def create_mcp(studio: Studio, settings: Settings, browser):
     def get_blocks(
         library_id: str, project_id: str, ids: list[str] | None = None, version: Version | None = None
     ) -> list[dict[str, object]]:
-        """Read all or specific stable IDs in presentation order, without image bytes."""
+        """Read blocks in presentation order. To read a selection, pass its IDs. Media files stay on disk."""
         blocks = studio.get(library_id, project_id, version)["blocks"]
         return blocks if ids is None else [b for b in blocks if b["id"] in ids]
 
@@ -148,7 +155,7 @@ def create_mcp(studio: Studio, settings: Settings, browser):
 
     @expose
     def list_assets(library_id: str, project_id: str) -> list[dict[str, object]]:
-        """Original and optimized bytes, fingerprints and problems. No binary data."""
+        """Compare file sizes and checksums for originals and optimized copies. Check which files need attention."""
         return studio.get(library_id, project_id)["validation"]["assets"]
 
     @expose
@@ -215,7 +222,7 @@ def create_mcp(studio: Studio, settings: Settings, browser):
         base_revision: Revision,
         background: Color,
     ) -> dict[str, object]:
-        """Set the local presentation background (#RRGGBB). This leaves images, colored blocks and the app theme untouched."""
+        """Set the presentation background (#RRGGBB). The phone view shows white and keeps this color for larger screens."""
         return summary(
             studio.update(
                 library_id, project_id, expected_revision, background=background, baseline=base_revision
@@ -240,13 +247,13 @@ def create_mcp(studio: Studio, settings: Settings, browser):
 
     @expose
     def validate_project(library_id: str, project_id: str) -> dict[str, object]:
-        """Structural validation including asset freshness. Block indexes start at zero."""
+        """Validate the blocks and check that all media files are current. Block indexes start at zero."""
         doc = studio.get(library_id, project_id)
         return {**doc["validation"], "revision": doc["revision"]}
 
     @expose
     def get_preview(library_id: str, project_id: str, version: Version | None = None) -> dict[str, object]:
-        """Preview outline, validation and a manual way to open the same rendering in Pereplet."""
+        """Check the outline and validation results. See where to open the preview in Pereplet."""
         doc = studio.get(library_id, project_id, version)
         return dict(
             title=doc["meta"]["title"],
@@ -262,7 +269,7 @@ def create_mcp(studio: Studio, settings: Settings, browser):
 
     @expose
     def get_status(library_id: str, project_id: str) -> dict[str, object]:
-        """Checkpoint the tree, HEAD and index. Keep the FIRST revision as base_revision until saved."""
+        """Check the working files, HEAD and Git index. Keep the first revision as base_revision until you save."""
         return studio.status(library_id, project_id)
 
     @expose
@@ -279,7 +286,7 @@ def create_mcp(studio: Studio, settings: Settings, browser):
 
     @expose
     def list_versions(library_id: str, project_id: str) -> list[dict[str, object]]:
-        """Linear history, newest first. Verify the SHA after saving."""
+        """List versions, newest first. Verify the SHA after saving."""
         return studio.versions(library_id, project_id)
 
     @expose

@@ -269,6 +269,12 @@ def test_skill_references_are_installed():
         value in text
         for value in ("upload_cover", "preview_cover", "set_background", "JPEG", "1140 × 1600")
     )
+    ref = (root / "references/blocks.md").read_text()
+    schema = json.loads((root / "references/project.schema.json").read_text())
+    for item in schema["properties"]["blocks"]["items"]["oneOf"]:
+        assert "`" + item["properties"]["type"]["const"] + "`" in ref
+    for marks in ("type1", "type2", "type3"):
+        assert marks in ref and marks in text
     for name in ("permissions", "editing", "blocks", "examples", "appearance"):
         assert f"(references/{name}.md)" in text and (root / "references" / (name + ".md")).is_file()
     assert all(
