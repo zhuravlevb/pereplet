@@ -65,7 +65,7 @@ class Restore(Expected):
 class Receipt(Payload):
     library: str
     project: str
-    head: Version
+    head: Version | None
     target: str
     kind: Literal["push", "pull", "sync"]
     version: int = Field(ge=0)

@@ -16,7 +16,7 @@ def secret(folder: Path, name: str):
     require(not linked(file), "Нельзя читать секрет через ссылку")
     if not file.exists():
         folder.mkdir(parents=True, mode=0o700, exist_ok=True)
-        with file.open("x", encoding="ascii", opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
+        with open(file, "x", encoding="ascii", opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
             f.write(secrets.token_urlsafe(32) + "\n")
     key = file.read_text(encoding="ascii").strip()
     require(len(key) >= 32 and key.isprintable(), "Проверьте локальный ключ")

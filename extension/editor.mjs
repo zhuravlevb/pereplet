@@ -1,7 +1,11 @@
 // Serialized with chrome.scripting.executeScript. Keep this function self-contained.
 // Restrict operations to the active editor's own native API. Never return private
-// request headers, account identifiers, site state, text of existing blocks or errors.
-export async function inEditor(job) {
+// request headers, account identifiers, signed URLs or raw site errors. Only snapshot
+// and media return content, for an explicit reverse transfer from the bound tab.
+export async function inEditor(job, realm = globalThis) {
+  const {location, document, localStorage} = realm
+  const reading = job.op === 'snapshot' || job.op === 'media'
+  const article = reading && job.article === true
   class Stop extends Error {}
   function must(ok, msg) { if (!ok) throw new Stop(msg) }
   const changed = code => 'Не удалось распознать редактор [HSE-'+code+']. Обновите страницу черновика и откройте расширение заново.'
@@ -10,8 +14,9 @@ export async function inEditor(job) {
   const id = job.project
   function guard() {
     must(location.origin === 'https://hsedesign.ru' && /^[a-f0-9]{32}$/i.test(id)
-      && location.pathname.replace(/\/$/,'') === '/edit/' + id, 'Исходная вкладка перешла на другую страницу.')
-    must(document.querySelector('#root .project-edit-longread'), 'Откройте редактируемый лонгрид и дождитесь его загрузки.')
+      && (article ? /^\/project\/(?:[^/]+-)?([0-9a-f]{32})\/?$/i.exec(location.pathname)?.[1] === id
+        : location.pathname.replace(/\/$/,'') === '/edit/' + id), 'Исходная вкладка перешла на другую страницу.')
+    if (!article) must(document.querySelector('#root .project-edit-longread'), 'Откройте редактируемый лонгрид и дождитесь его загрузки.')
   }
   async function deadline(p, ms) {
     let timer
@@ -23,11 +28,11 @@ export async function inEditor(job) {
   }
   try {
     guard()
-    must(['inspect','upload','append','verify'].includes(job.op), 'Такой операции нет.')
+    must(reading || ['inspect','upload','append','verify'].includes(job.op), 'Такой операции нет.')
     // Use the site's loaded modules. Check stable code markers before calling
     // them. No persistent hook, patched fetch, eval, or arbitrary request method.
     let load
-    const chunks = globalThis.webpackChunkburgundy_geography_desktop
+    const chunks = realm.webpackChunkburgundy_geography_desktop
     must(Array.isArray(chunks),changed('RUNTIME'))
     const request = [['hse-draft-' + crypto.randomUUID()],{}, r => { load = r }]
     chunks.push(request)
@@ -40,6 +45,7 @@ export async function inEditor(job) {
       ['BLOCKS', ['api/post/AddMany', 'api/post/GetMany', 'addLongReadPost', 'addManyLongReadPost']],
       ['UPLOADER', ['.BRGUploader=', '/upload/', 'uploadURL']]
     ]
+    if (reading) signatures.length = 1
     const found = new Map()
     for (const [key, factory] of Object.entries(load.m)) {
       if (typeof factory !== 'function') continue
@@ -61,11 +67,11 @@ export async function inEditor(job) {
     must(Endpoints?.longread==='https://api.mediiia.ru/longreads'
       && Endpoints.geograffee==='https://api.mediiia.ru/geograffee'
       && Endpoints.uploader==='https://uploader.mediiia.ru',changed('ENDPOINTS'))
-    const native = published('BLOCKS', m => m.A())
-    must(typeof native?.addLongReadPost === 'function' && native.addLongReadPost.length===3 &&
+    const native = !reading && published('BLOCKS', m => m.A())
+    must(reading || typeof native?.addLongReadPost === 'function' && native.addLongReadPost.length===3 &&
       typeof native.addManyLongReadPost === 'function' && native.addManyLongReadPost.length===19,changed('BLOCKS-SIGNATURE'))
-    const BRGUploader = published('UPLOADER', m => m.BRGUploader)
-    must(typeof BRGUploader?.create === 'function',changed('UPLOADER-EXPORT'))
+    const BRGUploader = !reading && published('UPLOADER', m => m.BRGUploader)
+    must(reading || typeof BRGUploader?.create === 'function',changed('UPLOADER-EXPORT'))
     async function read(responsePromise) {
       const res = await responsePromise
       must(res.ok, 'Редактор отклонил чтение. HTTP ' + res.status + '. Проверьте вход в аккаунт.')
@@ -81,7 +87,12 @@ export async function inEditor(job) {
       must(!p.coAuthorIds?.length, 'Добавьте соавторов после импорта, чтобы избежать одновременных правок.')
     }
     const project = await deadline(read(ProjectAPI.Get({idProject:id})),20000)
-    draft(project)
+    if (reading) {
+      must(project?.projectId === id && /^[a-f0-9]{32}$/i.test(project.longreadId) &&
+        (article ? [1,10].includes(project.status) : [0,1,10].includes(project.status)) &&
+        !project.isPaidContent && !project.isProtected && !project.isBilingual &&
+        !project.isBook, 'Не удалось прочитать обычный одноязычный проект.')
+    } else draft(project)
     const lgid=project.longreadId
     const title=String(project.title?.find(x=>x.lang?.toLowerCase()==='ru')?.name || '').slice(0,150)
     async function getRows() {
@@ -97,12 +108,58 @@ export async function inEditor(job) {
       // Ignore asynchronously generated image renditions. Keep attachment identity and order.
       const fields=rows.map(r=>[r.postId,r.position,r.style,r.text,r.caption,r.anchorText,r.color,
         r.attachments?.map(a=>[a.postAttachmentId,a.fileContainerId,a.description])])
-      const data=JSON.stringify([id,lgid,project.authorId,project.creatorId,project.projectType,title,fields])
+      const data=JSON.stringify([id,lgid,project.authorId,project.creatorId,project.projectType,project.status,title,fields])
       const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data))
       return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
     }
     const rows=await getRows()
     const stamp=await fingerprint(rows)
+    if (reading) {
+      guard()
+      const safeID = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(value)
+      const identity = a => a?.fileContainerId || a?.file?.fileId || a?.postAttachmentId
+      if (job.op === 'media') {
+        must(job.stamp === stamp && safeID(job.fileId), conflict)
+        const item = rows.flatMap(r=>r.attachments||[]).find(a=>identity(a)===job.fileId)
+        const reason = 'Не удалось прочитать доступную копию изображения.'
+        must(Array.isArray(item?.files),reason)
+        // Accept only an actual, unsigned HTTPS rendition returned by GetMany.
+        // Never reconstruct a file URL or forward an editor credential.
+        const urls = item.files.flatMap(f=>typeof f==='string'?[f]:Object.values(f||{}))
+          .filter(v=>typeof v==='string' && /^https:\/\/files\.mediiia\.ru\/[^\s?#]+\.(?:png|gif|jpe?g)$/i.test(v))
+        must(urls.length,reason)
+        const res = await deadline(fetch(urls[0],{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',
+          signal:AbortSignal.timeout(25000)}),26000)
+        must(res.ok && Number(res.headers.get('content-length')||0)<=16777216,reason)
+        const mime = res.headers.get('content-type')?.split(';')[0]
+        must(['image/png','image/jpeg','image/gif'].includes(mime), reason)
+        const reader=res.body.getReader()
+        let binary=''
+        try {
+          while(true){
+            const part=await reader.read()
+            if(part.done)break
+            must(binary.length+part.value.byteLength<=16777216,reason)
+            for(let i=0;i<part.value.length;i+=16384)binary+=String.fromCharCode(...part.value.subarray(i,i+16384))
+          }
+        }finally{await reader.cancel().catch(()=>{})}
+        return {ok:true,base64:btoa(binary),mime}
+      }
+      let writable = false
+      if(!article && project.status===0) {
+        try { draft(project); writable=!!localStorage.getItem('userId') } catch { /* read-only */ }
+      }
+      must(rows.length<=1000 && new Set(rows.map(r=>r.postId)).size===rows.length,conflict)
+      const blocks=rows.map(r=>{
+        must(safeID(r.postId),conflict)
+        const values=[r.style,r.text,r.caption,r.anchorText,r.color].map(v=>String(v??''))
+        must(values.every(s=>s.length<=10000),conflict)
+        const [style,text,caption,anchor,color]=values
+        const attachments=(r.attachments||[]).map(a=>safeID(identity(a))?identity(a):null)
+        return {remoteId:r.postId,style,text,caption,anchor,color,attachments}
+      })
+      return {ok:true,stamp,title,count:rows.length,writable,status:project.status,blocks}
+    }
     if(job.op==='inspect') {
       must(rows.length===0,'В лонгриде уже есть блоки ('+rows.length+'). Импорт возможен только в пустой черновик.')
       return {ok:true,stamp,title,count:0}
@@ -165,6 +222,7 @@ export async function inEditor(job) {
     const titlePosition=caption?'caption-bottom':'inside'
     // Same non-secret author field as the site's own form, never sent to the extension.
     const userId=localStorage.getItem('userId')
+    must(userId, 'Войдите в HSE Design.')
     const attachments=ids.map(id=>({id,text:'',caption:''}))
     const extra=[{name:'projectId',value:id}]
     guard()
@@ -196,6 +254,10 @@ export async function inEditor(job) {
       const saved=next[position]
       must(saved.style===style && (style!=='colored'||saved.color?.toLowerCase()===color.toLowerCase()),conflict)
       if ((saved.attachments?.length||0)!==ids.length) continue
+      must(ids.every((file,i)=>{
+        const attachment=saved.attachments[i]
+        return attachment?.fileContainerId === file || attachment?.file?.fileId===file
+      }), 'Не удалось сверить порядок вложений. Проверьте черновик.')
       must(markup(saved.text)===markup(text) && clean(saved.caption)===clean(caption) &&
         clean(saved.anchorText)===clean(anchor),'Сохранённый текст, подпись или пункт меню отличается от плана.')
       return {ok:true,count:next.length,stamp:await fingerprint(next)}

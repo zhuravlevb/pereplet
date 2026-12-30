@@ -190,6 +190,7 @@ def create_app(settings: Settings | None = None):
         data: Annotated[str, Form()],
         images: list[UploadFile] = File(default=[]),
         received: bool = Form(default=False),
+        project_id: str | None = Form(default=None),
     ):
         payload = Create.model_validate_json(data)
         return studio.create(
@@ -199,6 +200,7 @@ def create_app(settings: Settings | None = None):
             references=payload.references,
             assets=uploads(images),
             received=received,
+            pid=project_id,
         )
 
     @app.get(project)

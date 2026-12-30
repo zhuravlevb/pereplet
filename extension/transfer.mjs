@@ -1,0 +1,272 @@
+// Plan first. Only the extension's explicit confirmation handler runs a plan.
+// The service stores receipts. It cannot call editor.send or trigger a resume.
+import {check,measure} from './model.mjs'
+import {differences,from64,hash,legacy,merge,nativeBlock,onDisk,plainBlock,readRemote,rowMatches,sameDoc} from './merge.mjs'
+
+export const uid=()=>crypto.randomUUID().replaceAll('-','')
+const empty=title=>({title,blocks:[]})
+export async function planTransfer({editor,local,library,common,kind,choices={}}){
+  check(['push','pull','sync'].includes(kind),'unknown')
+  if(kind!=='pull')check(local && !local.changed.length,'dirty')
+  if(kind==='sync')check(common?.doc && !common.partial && (!local.version||local.version===local.head),'unmatched')
+  const target=(editor.model?'model:':'hse:')+editor.id
+  const snapshot=await editor.send({op:'snapshot'})
+  const create=!snapshot && kind==='push' && editor.model
+  check(snapshot || create,'missing')
+  const disk=kind==='pull'?null:onDisk(local)
+  if(kind==='push' && !create){
+    check(snapshot.writable,'readOnly')
+    check(snapshot.count===0,'notEmpty')
+    check(snapshot.title===disk.title,'differentTitle')
+    const inspected=await editor.send({op:'inspect'})
+    check(inspected.stamp===snapshot.stamp,'stale')
+  }
+  const remote=snapshot ? await readRemote(snapshot,common,editor) :
+    {doc:empty(disk.title),ids:{},files:{},skipped:[]}
+  const job={
+    id:uid(),version:0,library:kind==='pull'?library:local.library_id,
+    project:kind==='pull'?'pp-'+uid().slice(0,16):local.project_id,head:kind==='pull'?null:local.version||local.head,
+    kind,target,state:'running',body:{
+      expected:snapshot,revision:kind==='pull'?null:local.revision,create,
+      ids:remote.ids,files:remote.files,skipped:remote.skipped,remoteOps:[],localOps:[],
+      confirmed:0,cursor:0,uploaded:[],pending:null
+    }
+  }
+  const body=job.body
+  let conflicts=[],ready=true,reason=null
+  if(kind==='sync'){
+    check(!remote.skipped.length,'incomplete')
+    const compared=merge(common.doc,disk,remote.doc,choices)
+    ;({conflicts,ready}=compared)
+    body.desired=compared.desired
+    body.localOps=compared.localOps
+    body.remoteOps=compared.remoteOps
+    if(!body.remoteOps.length && !body.localOps.length && sameDoc(common.doc,disk))reason='same'
+  }else if(kind==='push'){
+    body.desired=disk
+    body.remoteOps=differences(remote.doc,disk)
+  }else{
+    body.desired=remote.doc
+    body.localOps=differences(empty(remote.doc.title),remote.doc)
+    if(!remote.doc.title.trim() || !remote.doc.blocks.length)reason='incomplete'
+  }
+  if(body.remoteOps.length && !create && !snapshot.writable)reason='readOnly'
+  if(!editor.model && body.remoteOps.some(op=>op.action!=='append'))reason='manualEdit'
+  if(!reason && ready)legacy(body.desired)
+  return {job,conflicts,ready:ready && !reason,reason,choices}
+}
+
+const snapEqual=(a,b)=>a?.stamp===b?.stamp && a?.count===b?.count
+const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
+
+function checkAfter(previous,current,pending,body){
+  const op=pending.op
+  if(op.action==='create'){
+    check(current?.writable && !current.count && current.title===body.desired.title,'uncertain')
+    return
+  }
+  check(current?.writable && previous?.writable,'readOnly')
+  check((op.action==='title'?op.title:previous.title)===current.title,'stale')
+  const before=previous.blocks.slice(), after=current.blocks.slice()
+  const remoteId=op.id?body.ids[op.id]:null
+  const source=before.findIndex(row=>row.remoteId===remoteId)
+  const target=body.desired.blocks.find(b=>b.id===op.id)
+  if(op.action==='append'){
+    const saved=after.pop()
+    check(rowMatches(saved,target,pending.ids) && !before.some(r=>r.remoteId===saved.remoteId),'uncertain')
+    body.ids[op.id]=saved.remoteId
+  }else if(op.action==='replace'){
+    check(source>=0 && after[source]?.remoteId===remoteId && rowMatches(after[source],target,pending.ids),'uncertain')
+    before.splice(source,1)
+    after.splice(source,1)
+  }else if(op.action==='remove'){
+    check(source>=0,'unmatched')
+    before.splice(source,1)
+    delete body.ids[op.id]
+  }else if(op.action==='move'){
+    check(source>=0,'unmatched')
+    before.splice(op.to,0,...before.splice(source,1))
+  }else check(op.action==='title','unknown')
+  check(eq(before,after),'stale')
+}
+function acceptRemote(body,actual){
+  checkAfter(body.expected,actual,body.pending,body)
+  const action=body.pending.op.action
+  if(action==='create')body.create=false
+  else{
+    body.cursor++
+    if(action==='append'||action==='replace')body.confirmed++
+  }
+  body.expected=actual
+  body.pending=null
+  body.uploaded=[]
+}
+
+async function ensureLocal(job,io){
+  if(job.kind==='pull' || job.body.localDone)return
+  const actual=await io.local(job)
+  check(actual && !actual.changed.length && actual.revision===job.body.revision &&
+        (actual.version||actual.head)===job.head,'stale')
+}
+async function obtain(editor,stamp,files,desired){
+  const result=new Map()
+  const needed=new Set(desired.blocks.flatMap(b=>b.files||[]))
+  for(const [id,info] of Object.entries(files)){
+    if(!info.download || !needed.has(info.name) || result.has(info.name))continue
+    const file=await editor.send({op:'media',fileId:id,stamp})
+    const data=from64(file.base64)
+    measure(info.name,data)
+    check(await hash(data)===info.hash,'stale')
+    result.set(info.name,new Blob([data],{type:file.mime}))
+  }
+  return result
+}
+function checkedLocal(doc,body) {
+  check(doc && !doc.changed.length,'uncertain')
+  const verified=onDisk(doc)
+  const wanted=structuredClone(body.desired)
+  for(const b of wanted.blocks){
+    if(!b.media)continue
+    b.media=b.media.map((h,i)=>{
+      const found=doc.validation.assets.find(a=>a.name===b.files[i])
+      check(found && (found.copy===h || found.source===h),'uncertain')
+      return found.copy
+    })
+  }
+  check(sameDoc(verified,wanted),'uncertain')
+  body.localDone={head:doc.head,revision:doc.revision}
+  return verified
+}
+
+export function progressOf(job){
+  const b=job.body
+  const total=job.kind==='sync'?b.remoteOps.length+b.localOps.length:b.desired.blocks.length
+  const count=job.kind==='sync'?b.cursor+(b.localDone?b.localOps.length:0):
+     job.kind==='pull'?(b.localDone?total:0):b.confirmed
+  return {count,total}
+}
+
+export async function execute(job, io){
+  const {editor}=io, b=job.body
+  check(job.target===(editor.model?'model:':'hse:')+editor.id && !['done','stopped'].includes(job.state),'target')
+  check(editor.model || (!b.create && b.remoteOps.every(op=>op.action==='append')),'manualEdit')
+  legacy(b.desired)
+  let started=false
+  async function record(phase,extra={},state='running',common=null){
+    const event={phase,...progressOf(job),...extra}
+    const response=await io.record(job,{...event},state,common)
+    job.version=response.version
+    job.state=state
+    started=true
+    io.progress?.(event,job)
+  }
+  async function before(op,ids=[]){
+    check(!io.stop?.(),'stopped')
+    await ensureLocal(job,io)
+    b.pending={op,ids}
+    await record('sending',{action:op.action})
+  }
+  async function snapshot(){
+    return editor.send({op:'snapshot'})
+  }
+  try{
+    check(!io.stop?.(),'stopped')
+    await record(job.version?'resume':'start')
+    const current=await snapshot()
+    // A previous response may have been lost. Only accept an exact observed result.
+    if(b.pending){
+      const action=b.pending.op.action
+      if(action==='upload')throw Error('uncertainUpload')
+      if(action==='local'){
+        const doc=await io.readBack(job)
+        checkedLocal(doc,b)
+        b.pending=null
+      }else acceptRemote(b,current)
+      await record('reconciled',{action})
+    }
+    await ensureLocal(job,io)
+    check(snapEqual(current,b.expected),'stale')
+    if(b.create){
+      await before({action:'create'})
+      await editor.create(b.desired.title)
+      acceptRemote(b,await snapshot())
+      await record('created')
+    }
+    while(b.cursor<b.remoteOps.length){
+      const op=b.remoteOps[b.cursor]
+      const target=b.desired.blocks.find(row=>row.id===op.id)
+      const blockOp=['append','replace'].includes(op.action)
+      const ids=b.uploaded
+      if(blockOp){
+        const files=target.files||[]
+        for(let i=ids.length;i<files.length;i++){
+          const name=files[i]
+          const keep=op.action==='replace' && b.expected.blocks.find(r=>r.remoteId===b.ids[op.id])?.attachments[i]
+          if(keep && b.files[keep]?.hash===target.media[i]){ids.push(keep);continue}
+          const file=await io.asset(job,name)
+          const data=from64(file.base64)
+          measure(name,data)
+          check(await hash(data)===target.media[i],'stale')
+          await before({action:'upload',name})
+          const reply=await editor.send({op:'upload',file,stamp:b.expected.stamp,count:b.expected.count})
+          check(reply?.fileId && /^[a-zA-Z0-9_-]{1,160}$/.test(reply.fileId),'uncertainUpload')
+          ids.push(reply.fileId)
+          b.files[reply.fileId]={name,hash:target.media[i]}
+          b.pending=null
+          await record('uploaded',{name})
+        }
+      }
+      const block=blockOp?nativeBlock(target,ids):undefined
+      await before(op,ids)
+      if(op.action==='append'){
+        await editor.send({op:'append',block,stamp:b.expected.stamp,count:b.expected.count})
+      }else await editor.modify(b.expected.stamp,{...op,block,remoteId:b.ids[op.id]})
+      acceptRemote(b,await snapshot())
+      await record('confirmed',{action:op.action})
+    }
+    check(!io.stop?.(),'stopped')
+    const final=await snapshot()
+    check(snapEqual(final,b.expected),'stale')
+    if(job.kind!=='pull' && b.remoteOps.length){
+      const verify=await editor.send({op:'verify',stamp:final.stamp,count:final.count})
+      check(snapEqual(verify,final),'stale')
+    }
+    const remote=await readRemote(final,b,editor)
+    check(eq(remote.skipped,b.skipped) && sameDoc(remote.doc,b.desired),'uncertain')
+    let committed
+    if(b.localOps.length || job.kind==='pull'){
+      if(!b.localDone){
+        const assets=await obtain(editor,final.stamp,b.files,b.desired)
+        check(snapEqual(await snapshot(),final),'stale')
+        await before({action:'local'})
+        const saved=await io.saveLocal(job,{title:b.desired.title,blocks:b.desired.blocks.map(plainBlock)},assets)
+        checkedLocal(saved,b)
+        b.pending=null
+        await record('saved')
+      }
+      const actual=await io.readBack(job)
+      check(actual?.revision===b.localDone.revision,'stale')
+      committed=checkedLocal(actual,b)
+    }else{
+      await ensureLocal(job,io)
+      committed=b.desired
+    }
+    check(snapEqual(await snapshot(),final),'stale')
+    const known={}
+    for(const [index,block] of committed.blocks.entries()){
+      const row=final.blocks.find(r=>r.remoteId===b.ids[block.id])
+      check(row && rowMatches(row,block,row.attachments),'unmatched')
+      row.attachments.forEach((id,i)=>{known[id]={hash:block.media[i],name:block.files[i]}})
+    }
+    const common={doc:committed,ids:b.ids,files:known,partial:Boolean(b.skipped.length),
+                  status:final.status,stamp:final.stamp,head:b.localDone?.head||job.head}
+    await record('done',{},'done',common)
+    return common
+  }catch(error){
+    if(started && job.state!=='done'){
+      const state=b.pending?'unknown':'paused'
+      await record(state,{action:b.pending?.op.action},state).catch(()=>{})
+    }
+    throw error
+  }
+}
