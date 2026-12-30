@@ -497,7 +497,7 @@ function progress(m) {
         ${percent !== null ? html`<strong>${percent}%</strong>` : nothing}
         <div class="row"><span>${job.kind === 'sync' ? t('Изменения', 'Changes') : t('Проверено блоков', 'Verified blocks')}</span>
           <span>${done} / ${total}</span></div>
-        <progress value=${done} max=${total || 1} aria-label=${title}></progress>
+        <progress class=${percent === 100 ? 'full' : ''} value=${done} max=${total || 1} aria-label=${title}></progress>
       </div>
       ${m.error ? notice(m.error, 'warn') : nothing}
       <div class="row wrap">

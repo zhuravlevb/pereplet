@@ -14,10 +14,13 @@
   --sub:#5f625e;
   --line:#d5d7d2;
   --stroke:#767c75;
-  --accent:#BDEFC8;
-  --on-accent:#142219;
+  --mint:#BDEFC8;
+  --pine:#142219;
+  --accent:var(--mint);
+  --on-accent:var(--pine);
   --color-accent-ink:var(--on-accent);
   --accent-hover:#a9e3b7;
+  --accent-edge:transparent;
   --danger-fill:#a32e22;
   --danger-hover:#81271c;
   --on-danger:#fff;
@@ -54,7 +57,11 @@
   --sub:#b4b8b2;
   --line:#3a3d39;
   --stroke:#858c85;
-  --green:var(--accent);
+  --accent:var(--pine);
+  --on-accent:var(--mint);
+  --accent-hover:#254630;
+  --accent-edge:#689877;
+  --green:var(--on-accent);
   --toast-icon:#28703e;
   --danger:#ffac9a;
   --tint:#402c24;
@@ -95,6 +102,7 @@ button.primary,.selected,.selected:hover:not(:disabled),.selected button,.primar
 .selected {outline:1px solid var(--on-accent);outline-offset:-1px}
 .selected button:hover:not(:disabled),button.primary:hover:not(:disabled) {background:var(--accent-hover);color:var(--on-accent)}
 button.primary {font-weight:500}
+button.primary:enabled,.flag {box-shadow:inset 0 0 0 1px var(--accent-edge)}
 button.primary:disabled {background:var(--subtle);color:var(--sub)}
 button.icon {padding:0;width:var(--button);min-width:var(--button);align-self:center}
 svg {width:var(--icon);height:var(--icon);display:inline-block;flex:none;vertical-align:middle}
@@ -355,7 +363,9 @@ summary {cursor:pointer}
 .meter strong {display:block;font-size:clamp(90px,13vw,230px);font-weight:400;letter-spacing:-.09em;line-height:1;margin:8px 0 24px -.04em}
 .meter progress {appearance:none;border:0;width:100%;height:64px;border-radius:9px;overflow:hidden;background:var(--subtle);margin-top:12px}
 progress::-webkit-progress-bar {background:var(--subtle)}
-progress::-webkit-progress-value {background:var(--accent)}
+progress::-webkit-progress-value {background:var(--accent);box-shadow:inset 0 0 0 1px var(--accent-edge);border-radius:9px 0 0 9px}
+progress:indeterminate::-webkit-progress-value,progress[value="0"]::-webkit-progress-value {box-shadow:none}
+progress.full::-webkit-progress-value {border-radius:9px}
 .log {display:grid;width:100%;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr) auto;gap:20px;text-align:left;padding:20px;background:var(--surface);border-radius:var(--radius)}
 .log small,.model-entry small {margin-top:4px}
 .receipt {margin:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}

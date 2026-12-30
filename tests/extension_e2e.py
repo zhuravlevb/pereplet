@@ -273,6 +273,11 @@ def test_ui(page, service, settings):
     def btn(label):
         return page.get_by_role("button", name=label, exact=True).first
 
+    def accent(control, dark=False):
+        mint, pine = "rgb(189, 239, 200)", "rgb(20, 34, 25)"
+        expect(control).to_have_css("color", mint if dark else pine)
+        expect(control).to_have_css("background-color", pine if dark else mint)
+
     def shot(name):
         page.evaluate("document.fonts.ready")
         page.wait_for_timeout(200)
@@ -325,8 +330,7 @@ def test_ui(page, service, settings):
             assert any(row["isCustomFont"] and "Inter" in row["familyName"] for row in fonts)
         assert page.locator("svg.lucide").count() > 6
         primary = page.locator(".primary").first
-        assert primary.evaluate("e=>getComputedStyle(e).color") == "rgb(20, 34, 25)"
-        assert primary.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgb(189, 239, 200)"
+        accent(primary)
         shot("02-library")
         page.keyboard.press("/")
         search = page.locator("input[type=search]")
@@ -374,8 +378,9 @@ def test_ui(page, service, settings):
         folders.select_option("")
         sort.select_option("date")
         btn("Тёмная").click()
-        assert primary.evaluate("e=>getComputedStyle(e).color") == "rgb(20, 34, 25)"
-        assert primary.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgb(189, 239, 200)"
+        accent(primary, dark=True)
+        expect(page.locator(".status-symbol.clean svg").first).to_have_css("color", "rgb(189, 239, 200)")
+        page.mouse.move(0, 0)
         shot("03-library-dark")
         size(390, 844)
         shot("04-narrow-dark")
@@ -418,6 +423,9 @@ def test_ui(page, service, settings):
         page.locator(".version").first.wait_for()
         expect(page.locator(".version")).to_have_count(2)
         btn("Тёмная").click()
+        accent(page.locator(".version.selected"), dark=True)
+        accent(page.locator(".tabs .selected"), dark=True)
+        page.mouse.move(0, 0)
         shot("09-versions-dark")
         btn("Сравнить").click()
         page.locator(".changes").wait_for()
@@ -451,7 +459,13 @@ def test_ui(page, service, settings):
         btn("Продолжить").click()
         btn("Приостановить").wait_for()
         shot("12-progress")
+        btn("Тёмная").click()
+        page.mouse.move(0, 0)
+        shot("31-progress-dark")
         btn("Открыть в Pereplet").wait_for(timeout=90000)
+        accent(btn("Открыть в Pereplet"), dark=True)
+        btn("Светлая").click()
+        accent(btn("Открыть в Pereplet"))
         resumed = service.journal.jobs(held[0]["id"])
         assert resumed["state"] == "done" and resumed["body"]["confirmed"] == 6
         assert sum(e["phase"] == "created" for e in resumed["events"]) == 1
