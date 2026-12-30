@@ -42,6 +42,7 @@ article {
   --credit:20px/32px;
   --mark-width:56px;
   --mark-height:63px;
+  --curl-height:42px;
   --social-icon:48px;
   --link-head:42px/40px;
   --chart-pad:48px;
@@ -68,6 +69,7 @@ article:not([data-layout=desktop]) {
   --credit:17px/22px;
   --mark-width:36px;
   --mark-height:40px;
+  --curl-height:27px;
   --social-icon:36px;
   --link-head:29px/28px;
   --chart-pad:36px;
@@ -78,6 +80,7 @@ article:is([data-layout=small],[data-layout=tablet],[data-layout=phone]) {
   --credit:15px/20px;
   --mark-width:25px;
   --mark-height:28px;
+  --curl-height:19px;
   --work-size:15px;
   --link-head:22px/28px;
   --chart-pad:24px;
@@ -94,6 +97,7 @@ article[data-layout=phone] {
   --short-quote:22px/28px;
   --mark-width:16px;
   --mark-height:18px;
+  --curl-height:12px;
   --chart-pad:10px;
   --chart-height:240px;
   --inset:16px 10px;
@@ -138,18 +142,18 @@ article[data-layout=phone] [data-kind=text] {padding:24px 10px}
 .rich a:hover {color:#545453}
 h2,blockquote,.large-link {padding:var(--lead-pad)}
 section .medium {padding:var(--inset);font:400 var(--medium) var(--work-font)}
-blockquote {position:relative}
-blockquote p {font:600 var(--quote) var(--work-font)}
+blockquote {display:flex;gap:24px}
+.quote-copy {flex:1;min-width:0}
+/* The packaged Inter has a slightly higher baseline than the editor. */
+blockquote p {position:relative;top:.034em;font:600 var(--quote) var(--work-font)}
 blockquote.short p {font:600 var(--short-quote) var(--work-font)}
-blockquote footer {display:grid;gap:4px;margin-top:16px;font:italic 400 var(--credit) var(--work-font)}
-blockquote footer strong {font-weight:400}
-blockquote footer a {width:fit-content}
-blockquote.marked :is(p,footer) {margin-inline:calc(var(--mark-width) + 24px)}
-blockquote.marked p {position:relative}
-.quote-open,.quote-close {position:absolute;width:var(--mark-width);height:var(--mark-height);display:flex;align-items:center;justify-content:center;font:700 calc(var(--mark-height) * 1.53)/1 var(--work-font)}
-.quote-open {top:0;right:calc(100% + 24px)}
-.quote-close {left:calc(100% + 24px);bottom:0}
-.type1 :is(.quote-open,.quote-close) {align-items:start;line-height:1.05;font-size:calc(var(--mark-height) * 1.68)}
+blockquote footer {display:grid;justify-items:end;gap:4px;margin-top:16px;text-align:right;font:italic 400 var(--credit) var(--work-font)}
+blockquote footer strong {font-weight:400;letter-spacing:-.046em}
+blockquote footer>* {min-width:0;max-width:100%}
+blockquote:is(.type1,.type2) svg {width:var(--mark-width);height:var(--mark-height)}
+blockquote.type1 svg {height:var(--curl-height)}
+.quote-open {align-self:flex-start}
+.quote-close {align-self:flex-end;margin-bottom:50px}
 article:is([data-layout=small],[data-layout=tablet],[data-layout=phone]) blockquote footer {margin-top:8px}
 .large-link {display:block;font:600 var(--work-lead)/var(--work-leading) var(--work-font)}
 .large-link svg {margin-left:8px;vertical-align:-.13em;width:.97em;height:.97em}

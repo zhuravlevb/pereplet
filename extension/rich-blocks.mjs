@@ -1,5 +1,6 @@
 import { safeLink } from './model.mjs'
 import { icon } from './icons.mjs'
+import { quotationMark } from './quotation.mjs'
 import { chart } from './chart.mjs'
 import { typesetText } from './typesetter.mjs'
 
@@ -193,23 +194,21 @@ export function extended(b, { en, pic, images, lifetime }) {
   if (b.type === 'medium') return paint(node('h3', b.text, 'medium'), b)
   if (b.type === 'quote') {
     const block = paint(node('blockquote'), b)
-    const [left, right] = { type1: ['“', '”'], type2: ['«', '»'] }[b.marks] || ['', '']
-    const words = node('p')
+    const marked = ['type1', 'type2'].includes(b.marks)
     if (b.text.length < 80) block.classList.add('short')
-    if (left) {
-      block.classList.add('marked', b.marks)
-      words.append(node('span', left, 'quote-open'))
-    }
-    words.append(document.createTextNode(b.text))
-    if (right) words.append(node('span', right, 'quote-close'))
+    const copy = node('div', undefined, 'quote-copy')
     const by = node('footer')
     by.append(node('strong', b.author))
-    if (b.url) {
+    if (b.url && b.source) {
       const source = link(b.url)
-      source.textContent = b.source || new URL(b.url).hostname
+      source.textContent = b.source
       by.append(source)
-    } else if (b.source) by.append(node('span', b.source))
-    block.append(words, by)
+    } else by.append(node('span', b.source || ''))
+    copy.append(node('p', b.text), by)
+    if (marked) {
+      block.classList.add('marked', b.marks)
+      block.append(quotationMark(b.marks), copy, quotationMark(b.marks, true))
+    } else block.append(copy)
     return block
   }
   if (b.type === 'audio' && b.files?.length) {

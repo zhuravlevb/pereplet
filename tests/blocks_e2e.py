@@ -49,7 +49,8 @@ def scenario(page, service, settings):
         expect(sheet.locator("section")).to_have_count(18)
         expect(sheet.locator("iframe, object, embed")).to_have_count(0)
         expect(sheet.locator(".missing")).to_have_count(0)
-        assert "«" in sheet.locator("blockquote p").text_content()
+        expect(sheet.locator("blockquote.type2 svg")).to_have_count(2)
+        assert not sheet.locator("blockquote p").text_content().startswith("«")
         for width, height, layout, body, lead, short in (
             (375, 812, "phone", 16, 22, 22),
             (480, 920, "phone", 16, 22, 22),
