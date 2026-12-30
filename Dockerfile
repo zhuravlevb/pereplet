@@ -52,6 +52,7 @@ WORKDIR /app
 
 FROM scratch AS app-files
 COPY pereplet/ /app/pereplet/
+COPY third_party/*.txt /app/third_party/
 COPY skills/ /app/skills/
 COPY examples/*.json examples/*.png examples/pole-cover.jpg /app/examples/
 COPY scripts/ /app/scripts/

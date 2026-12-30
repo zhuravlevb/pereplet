@@ -102,7 +102,7 @@ def build_id(files, arch):
         name: sha(content)
         for name, content in files.items()
         if name in ("Dockerfile", ".dockerignore", "requirements.txt")
-        or name.startswith(("prebuilt/", "pereplet/", "examples/", "scripts/", "skills/"))
+        or name.startswith(("prebuilt/", "pereplet/", "examples/", "scripts/", "skills/", "third_party/"))
     }
     return sha(json.dumps([VERSION, arch, relevant], sort_keys=True).encode())
 
