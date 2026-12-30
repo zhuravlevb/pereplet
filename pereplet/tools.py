@@ -17,7 +17,7 @@ from pydantic import Field
 from . import appearance, media, model
 from .config import Settings
 from .contracts import Block, Color, Revision, Title, Version, clean_blocks
-from .paths import Problem, image_name, require
+from .paths import MAX_FILE, MIB, Problem, image_name, require
 from .projects import Studio
 
 
@@ -51,10 +51,11 @@ def create_mcp(studio: Studio, settings: Settings, browser):
 
     @expose
     def get_capabilities() -> dict[str, object]:
-        """Local functions, visual checks and the exact boundary of this client."""
+        """Check which blocks and tools are available locally and whether the browser is connected."""
         return dict(
             version="0.1.0",
             schema=1,
+            block_types=list(model.STYLES),
             media=["png", "jpg", "jpeg", "gif", "mp3", "wav", "glb", "fbx"],
             history="git",
             browser=browser.available(),
@@ -90,13 +91,25 @@ def create_mcp(studio: Studio, settings: Settings, browser):
 
     @expose
     def get_block_schema() -> dict[str, object]:
-        """HSE v1. Keep the extra local block id on existing blocks. New IDs are assigned automatically."""
+        """Read the fields for each HSE Design block. Keep existing block IDs. Omit id on new blocks."""
         return {
             "schema": model.SCHEMA,
+            "styles": model.STYLES,
+            "once_per_project": list(model.SINGLE),
+            "rules": [
+                "Use the author's real project, card and questionnaire IDs. Do not invent references or publish a survey.",
+                "For video or external audio, use a supported HTTPS URL, not HTML. For VK, Rutube or audio use the player iframe's src. Local preview does not load external sites.",
+                "Keep one label and one decimal string per data column in every chart row. For pie and donut charts use exactly one series of nonnegative values with a positive sum.",
+                "Use a single GLB or FBX with embedded resources. An optional second file supplies a JPEG or PNG poster.",
+                "Store all files directly in assets/originals. Pass basenames in files. Register and validate them before saving.",
+            ],
             "stable_local_id": "id",
             "units": "UTF-16",
             "html": model.HTML,
-            "max_transfer_bytes": 16 * 1024**2,
+            "max_transfer_bytes": media.MAX_TRANSFER,
+            "max_image_bytes": media.MAX_TRANSFER,
+            "max_model_poster_bytes": 10 * MIB,
+            "max_audio_or_model_bytes": MAX_FILE,
             "long_side": 5262,
             "short_side": 3720,
             "min_ratio": 0.6,
@@ -214,7 +227,7 @@ def create_mcp(studio: Studio, settings: Settings, browser):
         library_id: str, project_id: str, expected_revision: Revision, names: list[str]
     ) -> dict[str, object]:
         """Register flat filenames after copying them into assets/originals. Re-read get_status after direct edits."""
-        require(names, "Укажите имена изображений")
+        require(names, "Укажите имена файлов")
         return summary(studio.update(library_id, project_id, expected_revision, added=names))
 
     @expose
@@ -222,7 +235,7 @@ def create_mcp(studio: Studio, settings: Settings, browser):
         library_id: str, project_id: str, expected_revision: Revision, names: list[str]
     ) -> dict[str, object]:
         """Prepare image copies in assets/optimized. Validate audio and 3D files in place. Keep originals intact."""
-        require(names, "Укажите имена изображений")
+        require(names, "Укажите имена файлов")
         return summary(studio.update(library_id, project_id, expected_revision, optimize=names))
 
     @expose

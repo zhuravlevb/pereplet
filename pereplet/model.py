@@ -1,4 +1,4 @@
-"""The local envelope adds stable IDs but projects to the original HSE v1 schema."""
+"""Validate the interchange format and the stable IDs in local projects."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from .paths import (
     ROOT,
     Problem,
     as_json,
+    asset_name,
     digest,
     from_json,
     image_name,
@@ -24,11 +25,20 @@ from .paths import (
 )
 
 SCHEMA = json.loads((ROOT / "skills/pereplet/references/project.schema.json").read_text())
+VARIANTS = SCHEMA["properties"]["blocks"]["items"]["oneOf"]
+STYLES = {p["properties"]["type"]["const"]: p["x-hse-style"] for p in VARIANTS}
 BLOCKS = {
     p["properties"]["type"]["const"]
-    + ("_html" if "format" in p["properties"] else ""): Draft202012Validator(p)
-    for p in SCHEMA["properties"]["blocks"]["items"]["oneOf"]
+    + (
+        "_html"
+        if "format" in p["properties"]
+        else "_url"
+        if p["properties"]["type"]["const"] == "audio" and "url" in p["properties"]
+        else ""
+    ): Draft202012Validator(p)
+    for p in VARIANTS
 }
+SINGLE = {"model": "3D-модель", "socials": "Соцсети"}
 FIELD_LIMITS = {"title": 150, "anchor": 60, "caption": 200}
 TAG = re.compile(
     r"""(</?(?:h3|b|strong|em|i)>|<br>|</(?:a|span)>|<span style=" *(?:font-weight *: *[1-9]00|background(?:-color)? *: *#[a-fA-F0-9]{6}) *;? *">|<a href="https://[^\s\x00-\x1f\x7f<>"'\\]+?"(?: target="_blank" rel="(?:noopener noreferrer|noreferrer noopener)")?>)"""
@@ -107,32 +117,75 @@ def markup(text: str):
     require(not stack and visible.strip(), message)
 
 
+def check_fields(value, spec, field):
+    """Schema measures code points. Browser inputs use UTF-16 code units."""
+    if isinstance(value, str):
+        if field == "url":
+            require(safe_link(value), "Введите полный адрес HTTPS без логина и пароля", "url")
+        if "maxLength" in spec:
+            plain(value, spec["maxLength"], field, "description" in spec and field == "text")
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            check_fields(item, spec["properties"][key], key)
+    elif isinstance(value, list):
+        prefix = spec.get("prefixItems", [])
+        for i, item in enumerate(value):
+            check_fields(item, prefix[i] if i < len(prefix) else spec["items"], field)
+
+
+def chart(block):
+    count = len(block["columns"])
+    require(all(len(row) == count for row in block["rows"]), "Заполните все ячейки таблицы", "chart")
+    if block["chart_type"] in ("pie", "donut"):
+        require(count == 2, "Для круговой диаграммы нужны подписи и один столбец значений", "chart")
+        values = [float(row[1].replace(",", ".")) for row in block["rows"]]
+        require(
+            min(values) >= 0 and max(values) > 0,
+            "Доли должны быть неотрицательными с суммой больше нуля",
+            "chart",
+        )
+
+
 def validate_block(block: dict, anchors: set):
     kind = block.get("type")
     require(
-        isinstance(kind, str) and kind in ("heading", "text", "slider", "pair", "image"),
+        isinstance(kind, str) and kind in STYLES,
         "Неподдерживаемый тип блока",
         "unsupported",
     )
     rich = block.get("format") == "html"
-    if kind in ("heading", "text"):
-        plain(block.get("text"), 800 if kind == "heading" else 2400, "Текст", rich)
+    if kind in ("heading", "medium", "text", "quote"):
+        plain(block.get("text"), 2400 if kind == "text" else 800, "Текст", rich)
         if rich:
             markup(block["text"])
-    else:
+    if "files" in block:
         files = block.get("files")
-        require(
-            isinstance(files, list) and all(isinstance(n, str) for n in files), "Нужны имена изображений"
-        )
+        require(isinstance(files, list) and all(isinstance(n, str) for n in files), "Укажите имена файлов")
         for name in files:
-            require(name == image_name(name), "Имя файла должно быть в NFC")
+            require(name == asset_name(name), "Имя файла должно быть в NFC")
     for field in ("anchor", "caption"):
         if field in block:
             plain(block[field], FIELD_LIMITS[field], "Пункт меню" if field == "anchor" else "Подпись")
-    validator = BLOCKS.get(kind + ("_html" if rich else ""))
-    require(
-        validator and validator.is_valid(block), "Проверьте поля и число вложений по схеме HSE v1", "schema"
-    )
+    variant = "_html" if rich else "_url" if kind == "audio" and "url" in block else ""
+    validator = BLOCKS.get(kind + variant)
+    require(validator, "Для этого блока разметка HTML недоступна", "schema")
+    issue = next(validator.iter_errors(block), None)
+    if issue is not None:
+        key = ".".join(map(str, issue.path))
+        if key == "url" and kind in ("audio", "video"):
+            raise Problem("Укажите ссылку на поддерживаемый проигрыватель", "player")
+        if not key:
+            key = next((name for name in validator.schema["required"] if name not in block), kind)
+        raise Problem(f"Проверьте поле «{key}» в блоке {kind}", "schema")
+    check_fields(block, validator.schema, "")
+    if kind == "infographic":
+        chart(block)
+    if kind == "projects":
+        require(
+            len(set(x.lower() for x in block["project_ids"])) == len(block["project_ids"]),
+            "Проект повторяется",
+            "schema",
+        )
     if "anchor" in block:
         key = " ".join(block["anchor"].lower().split())
         require(key not in anchors, "Пункт меню повторяется", "anchor")
@@ -218,9 +271,17 @@ def validate(files: dict[str, bytes], *, include_unused=False):
         require(len(as_json(legacy(files))) <= MIB, "JSON проекта больше 1 МиБ")
     except Problem as ex:
         issues.append(dict(message=str(ex), code=ex.code))
+    singles = set()
     for i, b in enumerate(blocks):
         try:
             validate_block({k: v for k, v in b.items() if k != "id"}, anchors)
+            if b["type"] in SINGLE:
+                require(
+                    b["type"] not in singles,
+                    f"Блок «{SINGLE[b['type']]}» можно добавить только один раз",
+                    "single",
+                )
+                singles.add(b["type"])
             for name in b.get("files", []):
                 refs.setdefault(name, []).append(i)
         except Problem as ex:
@@ -244,6 +305,12 @@ def validate(files: dict[str, bytes], *, include_unused=False):
         if "error" in item:
             issues.extend(
                 dict(block=i, message=item["error"], code=item["code"]) for i in sorted(set(positions))
+            )
+        elif item["bytes"] > 10 * MIB and media.is_image(item["name"]):
+            issues.extend(
+                dict(block=i, message="Превью 3D-модели должно весить до 10 МиБ", code="weight")
+                for i in set(positions)
+                if blocks[i]["type"] == "model"
             )
         total += item["bytes"] * len(positions)
         source_total += item["original_bytes"] * len(positions)

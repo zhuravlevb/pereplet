@@ -86,3 +86,13 @@ Connections:  {
 \tC: "OO",1002,0
 }
 """
+
+
+def example():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    fixtures = json.loads((root / "tests/blocks.json").read_text())
+    assets = {name: (root / "examples" / name).read_bytes() for name in ("field.png", "print.png")}
+    assets.update({"Звук.wav": silence(), "Ещё.mp3": mp3(), "Грани.glb": tetrahedron(), "Сгиб.fbx": fbx()})
+    return fixtures, assets

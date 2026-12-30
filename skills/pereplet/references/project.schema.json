@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "HSE Design Draft v1",
-  "description": "Additional checks in scripts/model.mjs cover asset headers, byte limits, UTF-16 lengths and distinct section names.",
+  "title": "Pereplet · HSE Design v1",
+  "description": "A portable draft. Use get_block_schema for supported players, UTF-16 limits, HTML, table checks, and file requirements. Each local block also has a stable id, omitted here for exchange.",
   "type": "object",
   "required": [
     "version",
@@ -48,7 +48,8 @@
                 "maxLength": 2400,
                 "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
               }
-            }
+            },
+            "x-hse-style": "normal"
           },
           {
             "type": "object",
@@ -78,7 +79,38 @@
               "format": {
                 "const": "html"
               }
-            }
+            },
+            "x-hse-style": "normal"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "medium"
+              },
+              "anchor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 800,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[a-fA-F0-9]{6}$"
+              }
+            },
+            "x-hse-style": "medium"
           },
           {
             "type": "object",
@@ -107,7 +139,65 @@
                 "type": "string",
                 "pattern": "^#[a-fA-F0-9]{6}$"
               }
-            }
+            },
+            "x-hse-style": "colored"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "text",
+              "author"
+            ],
+            "properties": {
+              "type": {
+                "const": "quote"
+              },
+              "anchor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 10,
+                "maxLength": 800,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "author": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 59,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 90,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "url": {
+                "type": "string",
+                "minLength": 9,
+                "maxLength": 1000,
+                "pattern": "^https://[^/?#@\\s<>\"'\\\\]+(?:[/?#][^\\s<>\"'\\\\]*)?$"
+              },
+              "marks": {
+                "type": "string",
+                "enum": [
+                  "type1",
+                  "type2",
+                  "type3"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[a-fA-F0-9]{6}$"
+              }
+            },
+            "x-hse-style": "quote"
           },
           {
             "type": "object",
@@ -143,7 +233,8 @@
                 "maxLength": 200,
                 "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
               }
-            }
+            },
+            "x-hse-style": "image"
           },
           {
             "type": "object",
@@ -179,7 +270,8 @@
                 "maxLength": 200,
                 "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
               }
-            }
+            },
+            "x-hse-style": "two_pictures"
           },
           {
             "type": "object",
@@ -215,7 +307,501 @@
                 "maxLength": 200,
                 "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
               }
-            }
+            },
+            "x-hse-style": "slider"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "files"
+            ],
+            "properties": {
+              "type": {
+                "const": "audio"
+              },
+              "anchor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "files": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 30,
+                "items": {
+                  "type": "string",
+                  "minLength": 5,
+                  "maxLength": 175,
+                  "pattern": "^[^./\\\\:*?\"|<>\\u0000-\\u001f][^/\\\\:*?\"|<>\\u0000-\\u001f]*\\.(?:[Mm][Pp]3|[Ww][Aa][Vv])$"
+                }
+              }
+            },
+            "x-hse-style": "podcast"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "url"
+            ],
+            "properties": {
+              "type": {
+                "const": "audio"
+              },
+              "anchor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "url": {
+                "type": "string",
+                "minLength": 9,
+                "maxLength": 2048,
+                "pattern": "^https://(?:w\\.soundcloud\\.com/player/?\\?[^\\s]+|(?:[A-Za-z0-9-]+\\.)?bandcamp\\.com/EmbeddedPlayer/[^\\s]+|(?:[A-Za-z0-9-]+\\.)?mubert\\.com/[^\\s]+)(?:[?&#/][^\\s]*)?$",
+                "description": "HTTPS player URL only, never raw HTML. Use iframe src for VK, Rutube and external audio."
+              }
+            },
+            "x-hse-style": "podcast"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "url"
+            ],
+            "properties": {
+              "type": {
+                "const": "video"
+              },
+              "anchor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "url": {
+                "type": "string",
+                "minLength": 9,
+                "maxLength": 2048,
+                "pattern": "^https://(?:(?:www\\.)?(?:youtube\\.com/(?:watch\\?v=|shorts/)|youtu\\.be/)[A-Za-z0-9_-]+|(?:www\\.|player\\.)?vimeo\\.com/(?:video/)?[0-9]+|(?:www\\.)?kinescope\\.io/(?:embed/)?[A-Za-z0-9_-]+|(?:www\\.)?rutube\\.ru/play/embed/[A-Za-z0-9_-]+|(?:www\\.)?vk(?:video)?\\.(?:ru|com)/video_ext\\.php\\?[^#\\s]+|(?:player\\.youku\\.com/embed/|v\\.youku\\.com/v_show/id_|player\\.bilibili\\.com/player\\.html\\?|(?:www\\.)?bilibili\\.com/video/)[^\\s]+)(?:[?&#/][^\\s]*)?$",
+                "description": "HTTPS player URL only, never raw HTML. Use iframe src for VK, Rutube and external audio."
+              }
+            },
+            "x-hse-style": "video"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "project_ids"
+            ],
+            "properties": {
+              "type": {
+                "const": "projects"
+              },
+              "anchor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "project_ids": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-fA-F0-9]{32}$"
+                },
+                "uniqueItems": true
+              },
+              "caption": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              }
+            },
+            "x-hse-style": "projects"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "chart_type",
+              "columns",
+              "rows"
+            ],
+            "properties": {
+              "type": {
+                "const": "infographic"
+              },
+              "anchor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "chart_type": {
+                "type": "string",
+                "enum": [
+                  "line",
+                  "bar",
+                  "pie",
+                  "donut",
+                  "scatter"
+                ]
+              },
+              "columns": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 24,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+                }
+              },
+              "rows": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 1000,
+                "items": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 24,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "pattern": "^[+-]?[0-9]+(?:[.,][0-9]+)?$"
+                  },
+                  "prefixItems": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120,
+                      "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+                    }
+                  ]
+                }
+              },
+              "colors": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 30,
+                "items": {
+                  "type": "string",
+                  "pattern": "^#[a-fA-F0-9]{6}$"
+                }
+              },
+              "legend": {
+                "type": "string",
+                "enum": [
+                  "top",
+                  "bottom",
+                  "left",
+                  "right"
+                ]
+              }
+            },
+            "x-hse-style": "infographic"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "card_ids"
+            ],
+            "properties": {
+              "type": {
+                "const": "card"
+              },
+              "anchor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "card_ids": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,160}$"
+                }
+              }
+            },
+            "x-hse-style": "card"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "card_ids"
+            ],
+            "properties": {
+              "type": {
+                "const": "products"
+              },
+              "anchor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "card_ids": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,160}$"
+                },
+                "uniqueItems": true
+              }
+            },
+            "x-hse-style": "products"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "text",
+              "url"
+            ],
+            "properties": {
+              "type": {
+                "const": "link"
+              },
+              "anchor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 800,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "url": {
+                "type": "string",
+                "minLength": 9,
+                "maxLength": 2048,
+                "pattern": "^https://[^/?#@\\s<>\"'\\\\]+(?:[/?#][^\\s<>\"'\\\\]*)?$"
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[a-fA-F0-9]{6}$"
+              }
+            },
+            "x-hse-style": "link"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "text",
+              "url"
+            ],
+            "properties": {
+              "type": {
+                "const": "dual_greeting"
+              },
+              "anchor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "url": {
+                "type": "string",
+                "minLength": 9,
+                "maxLength": 2048,
+                "pattern": "^https://[^/?#@\\s<>\"'\\\\]+(?:[/?#][^\\s<>\"'\\\\]*)?$"
+              },
+              "caption": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "files": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 5,
+                  "maxLength": 175,
+                  "pattern": "^[^./\\\\:*?\"|<>\\u0000-\\u001f][^/\\\\:*?\"|<>\\u0000-\\u001f]*\\.(?:[Pp][Nn][Gg]|[Gg][Ii][Ff]|[Jj][Pp][Ee]?[Gg])$"
+                }
+              },
+              "layout": {
+                "type": "string",
+                "enum": [
+                  "wide",
+                  "compact"
+                ]
+              }
+            },
+            "x-hse-style": "dual_greeting"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "questionnaire_id"
+            ],
+            "properties": {
+              "type": {
+                "const": "questionnaire"
+              },
+              "anchor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "questionnaire_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,160}$"
+              }
+            },
+            "x-hse-style": "questionnaire"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "links"
+            ],
+            "properties": {
+              "type": {
+                "const": "socials"
+              },
+              "anchor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "links": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 30,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "network",
+                    "url"
+                  ],
+                  "properties": {
+                    "network": {
+                      "type": "string",
+                      "enum": [
+                        "telegram",
+                        "vk",
+                        "max",
+                        "youtube",
+                        "tiktok",
+                        "pinterest",
+                        "other"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 9,
+                      "maxLength": 2048,
+                      "pattern": "^https://[^/?#@\\s<>\"'\\\\]+(?:[/?#][^\\s<>\"'\\\\]*)?$"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120,
+                      "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+                    }
+                  }
+                }
+              }
+            },
+            "x-hse-style": "socials"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "files"
+            ],
+            "properties": {
+              "type": {
+                "const": "model"
+              },
+              "anchor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^(?![\\s\\S]*[<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f])(?=[\\s\\S]*\\S)"
+              },
+              "files": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 2,
+                "items": false,
+                "prefixItems": [
+                  {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 175,
+                    "pattern": "^[^./\\\\:*?\"|<>\\u0000-\\u001f][^/\\\\:*?\"|<>\\u0000-\\u001f]*\\.(?:[Gg][Ll][Bb]|[Ff][Bb][Xx])$"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 175,
+                    "pattern": "^[^./\\\\:*?\"|<>\\u0000-\\u001f][^/\\\\:*?\"|<>\\u0000-\\u001f]*\\.(?:[Jj][Pp][Ee]?[Gg]|[Pp][Nn][Gg])$"
+                  }
+                ]
+              }
+            },
+            "x-hse-style": "model"
           }
         ]
       }

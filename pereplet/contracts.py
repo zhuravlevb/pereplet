@@ -7,8 +7,33 @@ class Payload(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+class Social(Payload):
+    network: Literal["telegram", "vk", "max", "youtube", "tiktok", "pinterest", "other"]
+    url: str
+    text: str | None = None
+
+
 class Block(Payload):
-    type: Literal["text", "heading", "slider", "pair", "image"]
+    type: Literal[
+        "text",
+        "medium",
+        "heading",
+        "quote",
+        "image",
+        "pair",
+        "slider",
+        "audio",
+        "video",
+        "projects",
+        "infographic",
+        "card",
+        "products",
+        "link",
+        "dual_greeting",
+        "questionnaire",
+        "socials",
+        "model",
+    ]
     id: str | None = None
     text: str | None = None
     format: Literal["html"] | None = None
@@ -16,6 +41,20 @@ class Block(Payload):
     anchor: str | None = None
     caption: str | None = None
     color: str | None = None
+    author: str | None = None
+    source: str | None = None
+    marks: Literal["type1", "type2", "type3"] | None = None
+    url: str | None = None
+    project_ids: list[str] | None = None
+    card_ids: list[str] | None = None
+    questionnaire_id: str | None = None
+    layout: Literal["wide", "compact"] | None = None
+    links: list[Social] | None = None
+    chart_type: Literal["line", "bar", "pie", "donut", "scatter"] | None = None
+    columns: list[str] | None = None
+    rows: list[list[str]] | None = None
+    colors: list[str] | None = None
+    legend: Literal["top", "bottom", "left", "right"] | None = None
 
 
 def clean_blocks(blocks):
