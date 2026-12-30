@@ -17,6 +17,7 @@ from .contracts import (
     Copy,
     Create,
     Expected,
+    Export,
     Optimize,
     Receipt,
     Restore,
@@ -30,7 +31,7 @@ from .tools import create_mcp
 
 
 class LocalOnly:
-    """One loopback port, two independent credentials, one extension origin."""
+    """One loopback port, separate credentials, one extension origin."""
 
     def __init__(self, app, settings: Settings):
         self.app, self.settings = app, settings
@@ -43,18 +44,22 @@ class LocalOnly:
         mcp = path == "/mcp"
         page = path.startswith("/api/")
         health = path == "/healthz"
+        runner = path in ("/runner/next", "/runner/result", "/runner/leave") and self.settings.worker
+        hosts = self.settings.hosts
+        if runner and self.settings.worker == "container":
+            hosts = [*hosts, "app:8765"]
 
         async def reject(status, code):
             await JSONResponse({"code": code, "detail": code}, status_code=status)(scope, receive, send)
 
-        if len(headers.getlist("host")) != 1 or headers.get("host") not in self.settings.hosts:
+        if len(headers.getlist("host")) != 1 or headers.get("host") not in hosts:
             return await reject(421, "host")
         origin = headers.get("origin")
         if "origin" in headers and (
-            mcp or origin != EXTENSION_ORIGIN or len(headers.getlist("origin")) != 1
+            mcp or runner or origin != EXTENSION_ORIGIN or len(headers.getlist("origin")) != 1
         ):
             return await reject(403, "origin")
-        if not (page or mcp or health):
+        if not (page or mcp or health or runner):
             return await reject(404, "missing")
 
         async def secure(message):
@@ -74,14 +79,18 @@ class LocalOnly:
             return await Response(status_code=204)(scope, receive, secure)
         if not health:
             key = self.settings.mcp_key if mcp else self.settings.api_key
+            if runner:
+                key = self.settings.browser_key
             if len(headers.getlist("authorization")) != 1 or not secrets.compare_digest(
                 headers.get("authorization", "").encode(), ("Bearer " + key).encode()
             ):
                 return await reject(401, "unauthorized")
-        if page and scope["method"] == "POST":
+        if (page or runner) and scope["method"] == "POST":
             limit = (
                 MAX_PROJECT + 4 * MIB if path.endswith(("/archive", "/edit", "/with-assets")) else 6 * MIB
             )
+            if runner:
+                limit = MAX_FILE if path == "/runner/result" else 0
             size = headers.get("content-length", "")
             if (
                 not size.isdecimal()
@@ -108,6 +117,13 @@ def uploads(images):
 def create_app(settings: Settings | None = None):
     settings = settings or Settings.load()
     require(settings.api_key != settings.mcp_key, "Используйте разные ключи для расширения и агента")
+    if settings.worker:
+        require(
+            settings.worker in ("container", "local")
+            and settings.browser_key
+            and settings.browser_key not in (settings.api_key, settings.mcp_key),
+            "Для браузера нужен отдельный ключ и выбранный режим",
+        )
     studio = Studio(settings.libraries, settings.data, settings.source)
     browser = Browser(studio, settings)
     mcp = create_mcp(studio, settings, browser)
@@ -134,6 +150,7 @@ def create_app(settings: Settings | None = None):
         redirect_slashes=False,
     )
     app.state.studio = studio
+    browser.runner.mount(app)
     app.add_middleware(LocalOnly, settings=settings)
 
     @app.exception_handler(Problem)
@@ -161,6 +178,7 @@ def create_app(settings: Settings | None = None):
             "version": "0.1.0",
             "mcp": True,
             "browser": browser.available(),
+            "browser_mode": settings.worker,
             "libraries": studio.list_libraries(),
             "host_opener": False,
         }
@@ -181,8 +199,12 @@ def create_app(settings: Settings | None = None):
         return studio.demo(lid)
 
     @app.post(base + "/archive")
-    def unpack(lid: str, archive: Annotated[UploadFile, File()]):
-        return studio.load_archive(lid, archive.file.read(MAX_PROJECT + 1))
+    def unpack(
+        lid: str, archive: Annotated[UploadFile, File()], preserve_history: Annotated[bool, Form()] = True
+    ):
+        return studio.load_archive(
+            lid, archive.file.read(MAX_PROJECT + 1), preserve_history=preserve_history
+        )
 
     @app.post(base + "/with-assets")
     def new_material(
@@ -253,9 +275,9 @@ def create_app(settings: Settings | None = None):
         return studio.trash(lid, pid, data.revision, restore)
 
     @app.post(project + "/export")
-    def export(lid: str, pid: str, data: Expected):
+    def export(lid: str, pid: str, data: Export):
         return Response(
-            content=studio.export(lid, pid, data.revision),
+            content=studio.export(lid, pid, data.revision, include_history=data.include_history),
             media_type="application/zip",
             headers={"Content-Disposition": f'attachment; filename="{pid}.zip"'},
         )

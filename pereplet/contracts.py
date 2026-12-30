@@ -37,6 +37,10 @@ class Expected(Payload):
     revision: Revision
 
 
+class Export(Expected):
+    include_history: bool = True
+
+
 class Change(Expected):
     title: Title | None = None
     blocks: list[Block] | None = None

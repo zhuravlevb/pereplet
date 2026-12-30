@@ -394,13 +394,13 @@ class Studio:
             h.path.rename(target)
         return dict(project_id=pid, deleted=not restore)
 
-    def export(self, lid, pid, revision):
-        from .portable import pack
+    def export(self, lid, pid, revision, *, include_history=True):
+        from .portable import pack, pack_current
 
         with self.project(lid, pid) as h:
             snap = h.snapshot()
             snap.expect(revision, clean=True)
-            archive = pack(h, snap)
+            archive = pack(h, snap) if include_history else pack_current(snap.files)
             h.snapshot().expect(revision)
             return archive
 

@@ -157,6 +157,23 @@ def rebuild(folder, head, objects, files):
     return h
 
 
+def pack_current(files):
+    """Share current working files only. Do not query or copy old Git objects."""
+    check_files(files)
+    model.enforce(files, blank=True)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as out:
+        for path, content in sorted(files.items()):
+            if path == ".gitattributes":
+                continue
+            no_secrets(path, content)
+            method = zipfile.ZIP_STORED if len(content) >= 2 * MIB else zipfile.ZIP_DEFLATED
+            out.writestr(zipfile.ZipInfo(path), content, compress_type=method)
+        list(entries(out))
+    require(buf.tell() <= MAX_ZIP, "Архив превышает локальный лимит")
+    return buf.getvalue()
+
+
 def pack(hist, snap):
     objects = collect(hist)
     require(

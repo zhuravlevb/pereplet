@@ -1,0 +1,11 @@
+{
+  "name": "pereplet-private-node",
+  "private": true,
+  "optionalDependencies": {
+    "node-bin-darwin-arm64": "24.22.3",
+    "node-darwin-x64": "24.22.3",
+    "node-win-x64": "24.22.3",
+    "node-linux-x64": "24.22.3",
+    "node-linux-arm64": "24.22.3"
+  }
+}

@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from typing import Literal
 
-import httpx
 from mcp.types import ImageContent, TextContent
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import media, model
 from .config import Settings
 from .contracts import Revision
-from .paths import MAX_FILE, MIB, Problem, component, require
+from .paths import MIB, component, require
 from .projects import Studio
+from .runner import Runner
 
 
 class Step(BaseModel):
@@ -25,32 +26,9 @@ class Step(BaseModel):
 
 class Browser:
     def __init__(self, studio: Studio, settings: Settings):
-        self.studio, self.url = studio, settings.worker
-        self.headers = {"Authorization": f"Bearer {settings.browser_key}"}
-
-    def available(self):
-        if not self.url:
-            return False
-        try:
-            return httpx.get(
-                self.url + "/healthz", headers=self.headers, timeout=1, trust_env=False
-            ).is_success
-        except httpx.HTTPError:
-            return False
-
-    def request(self, route, **kwargs):
-        require(self.url, "Playwright не подключён", "browser")
-        try:
-            res = httpx.post(self.url + route, headers=self.headers, timeout=110, trust_env=False, **kwargs)
-            if not res.is_success:
-                raise Problem(
-                    "Браузер не выполнил задачу. Проверьте адрес и список разрешённых источников.",
-                    "browser",
-                )
-            require(len(res.content) <= MAX_FILE, "Ответ браузера слишком велик")
-            return res
-        except httpx.HTTPError:
-            raise Problem("Нет связи с модулем Playwright", "browser") from None
+        self.studio = studio
+        self.runner = Runner(settings.worker)
+        self.available = self.runner.available
 
     def register(self, expose):
         @expose
@@ -63,14 +41,15 @@ class Browser:
                     sum(a["bytes"] for a in report["assets"]) <= 96 * MIB,
                     "Слишком много медиа для одного просмотра",
                 )
-                files = [
-                    ("images", (a["name"], snap.files[media.COPY + a["name"]], a["mime"]))
+                images = {
+                    a["name"]: "data:"
+                    + a["mime"]
+                    + ";base64,"
+                    + base64.b64encode(snap.files[media.COPY + a["name"]]).decode("ascii")
                     for a in report["assets"]
-                ]
+                }
                 plan = model.legacy(snap.files)
-            res = self.request(
-                "/review", data={"width": str(width), "plan": json.dumps(plan)}, files=files
-            ).json()
+            res = json.loads(self.runner.call("review", width=width, plan=plan, images=images))
             sheet = res.pop("sheet")
             return [
                 TextContent(
@@ -91,7 +70,7 @@ class Browser:
                     "Сначала укажите ссылку в references презентации",
                 )
             body = {"url": url, "width": width, "steps": [s.model_dump() for s in steps] if video else None}
-            result = self.request("/capture", json=body).content
+            result = self.runner.call("capture", **body)
             path = ("sources/" if video else media.ORIGINAL) + name
             with self.studio.project(lid, pid) as h:
                 state = h.snapshot()

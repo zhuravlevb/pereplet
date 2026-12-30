@@ -54,6 +54,7 @@ def create_mcp(studio: Studio, settings: Settings, browser):
             media=["png", "jpg", "jpeg", "gif"],
             history="git",
             browser=browser.available(),
+            browser_mode=settings.worker,
             site_operations=False,
             local_only=True,
         )
@@ -108,11 +109,17 @@ def create_mcp(studio: Studio, settings: Settings, browser):
         expected_revision: Revision,
         blocks: Annotated[list[Block], Field(max_length=100)],
         title: Title | None = None,
+        base_revision: Revision | None = None,
     ) -> dict[str, object]:
-        """Replace the entire ordered block list. Preserve IDs and the author's words. Returns written paths."""
+        """Replace the entire ordered list, preserving IDs. Pass the original get_status base_revision for repeated edits in this task."""
         return summary(
             studio.update(
-                library_id, project_id, expected_revision, blocks=clean_blocks(blocks), title=title
+                library_id,
+                project_id,
+                expected_revision,
+                blocks=clean_blocks(blocks),
+                title=title,
+                baseline=base_revision,
             )
         )
 
@@ -154,6 +161,7 @@ def create_mcp(studio: Studio, settings: Settings, browser):
             blocks=[dict(id=b["id"], type=b.get("type"), anchor=b.get("anchor")) for b in doc["blocks"]],
             manual="Pereplet → Библиотека → " + doc["meta"]["title"],
             browser=browser.available(),
+            browser_mode=settings.worker,
         )
 
     @expose

@@ -149,4 +149,34 @@ def test_rest_all_three_paths(tmp_path):
         )
         assert load(saved)["import_history"] == "preserved"
         assert load(saved, {"preserve_history": "false"})["import_history"] == "restarted"
-        assert len(api.get("/api/projects").json()) == 3
+        current = (
+            api.post(project + "/export", json={"revision": initial["revision"], "include_history": False})
+            .raise_for_status()
+            .content
+        )
+        with ZipFile(BytesIO(current)) as archive:
+            assert not any(n.startswith(".git") for n in archive.namelist())
+            assert set(snapshot()) <= set(archive.namelist())
+        assert load(current)["import_history"] == "created"
+        assert len(api.get("/api/projects").json()) == 4
+        assert (
+            api.post(
+                project + "/export", json={"revision": initial["revision"], "include_history": "false"}
+            ).status_code
+            == 422
+        )
+
+
+def test_current_export_has_no_deleted_content_and_cannot_bypass_dirty_check(studio):
+    doc = studio.create("one", "Предварительное название", blocks=[{"type": "text", "text": "Афиша"}])
+    lib = ("one", doc["project_id"])
+    edited = studio.update(*lib, doc["revision"], message="Новое название", title="Готовая работа")
+    data = studio.export(*lib, edited["revision"], include_history=False)
+    with ZipFile(BytesIO(data)) as archive:
+        assert not any("Предварительное".encode() in archive.read(n) for n in archive.namelist())
+    new = studio.load_archive("two", data)
+    assert new["meta"]["title"] == "Готовая работа" and new["blocks"] == edited["blocks"]
+    assert len(studio.versions(*lib)) == 2
+    (Path(doc["path"]) / "blocks.json").write_text("[]")
+    with pytest.raises(Problem):
+        studio.export(*lib, studio.status(*lib)["revision"], include_history=False)
