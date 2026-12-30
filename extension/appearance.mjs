@@ -8,7 +8,10 @@ const white = '#ffffff'
 const validColor = (value) => (color.test(value) ? value : white)
 
 export function swatch(value) {
-  return html`<span class="swatch" aria-hidden="true" style=${'background-color:' + validColor(value)}></span>`
+  // The ink is a sample from the presentation, independent of the UI theme.
+  return html`<svg class="swatch" aria-hidden="true" viewBox="0 0 16 16">
+    <rect width="16" height="16" fill=${validColor(value)}></rect>
+  </svg>`
 }
 
 function freeName(doc, name) {

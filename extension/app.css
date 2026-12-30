@@ -329,7 +329,7 @@ button.transfer-now {min-height:52px;font-weight:500;font-size:17px;gap:12px;pad
 @media(min-width:601px) {
   .viewbar:has(>.zoom) {display:grid;grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr)}
 }
-.appearance-open {padding-inline:10px}
+.appearance-open {padding-inline:8px}
 .paper-sample {border:1px solid var(--line);border-radius:var(--control);overflow:hidden}
 .paper-diff .paper-sample {padding:12px;min-height:180px}
 .paper-diff img {width:auto;display:block;max-width:100%;height:160px;object-fit:contain}
@@ -552,7 +552,7 @@ dialog:has(.chart-form,.quote-settings) {width:min(calc(100% - 32px),860px)}
 .quote-settings,.quote-grid,.quote-body,.social-row {display:grid;gap:20px}
 .quote-grid {grid-template-columns:minmax(0, .85fr) minmax(0,1.15fr)}
 dialog:has(.block-options) {scroll-padding-block:20px 116px}
-dialog:has(.block-options) .modal-bottom {position:sticky;bottom:calc(0px - var(--modal-pad));background:var(--surface);
+dialog:has(.block-options) .modal-bottom {position:sticky;bottom:calc(0px - var(--modal-pad));background:var(--surface);color:var(--ink);
   padding-block:16px;margin-block:8px calc(4px - var(--modal-pad));z-index:2}
 .block-options.simulation {grid-template-columns:1fr}
 .block-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}

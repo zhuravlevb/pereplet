@@ -108,6 +108,7 @@ def scenario(tab, service, settings):
         btn("Перенести").click()
         btn("Перенести в HSE Design").click()
         expect(btn("Перенести в черновик HSE Design")).to_be_enabled()
+        expect(page.locator(".op-list .swatch rect")).to_have_css("fill", "rgb(21, 52, 40)")
         assert editor()["log"] == []
         shot("53-draft-review")
         btn("Перенести в черновик HSE Design").click()

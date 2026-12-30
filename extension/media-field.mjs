@@ -71,7 +71,8 @@ export function mediaField(type, original, images, poster = false) {
             'От 1 до 30 файлов MP3 или WAV, каждый до 30 минут и 128 МиБ.',
             '1 to 30 MP3 or WAV tracks, each up to 30 minutes and 128 MiB.',
           ),
-          model: t('GLB или FBX до 128 МиБ', 'GLB or FBX up to 128 MiB'),
+          model: html`<abbr title=${t('Двоичный формат glTF', 'Binary glTF')}>GLB</abbr>
+            ${t('или', 'or')} <abbr title="Filmbox">FBX</abbr> ${t('до 128 МиБ', 'up to 128 MiB')}`,
           pair: t(
             'Два изображения PNG, JPEG или GIF, каждое до 16 МиБ.',
             'Two PNG, JPEG or GIF images, up to 16 MiB each.',

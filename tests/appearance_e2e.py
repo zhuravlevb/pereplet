@@ -173,6 +173,7 @@ def scenario(page, service, settings):
         assert len(service.versions(*project)) == 2
         btn("Перенос").click()
         expect(page.locator(".manual-appearance")).to_contain_text("#153428")
+        expect(page.locator(".manual-appearance .swatch rect")).to_have_css("fill", "rgb(21, 52, 40)")
         btn("Скопировать цвет").click()
         expect(page.locator("#feedback")).to_contain_text("Скопировано")
         shot("38-transfer-appearance")
