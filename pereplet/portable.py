@@ -13,11 +13,14 @@ from pathlib import Path
 from . import media, model
 from .history import MAIN, OID, History, check_files, no_secrets, object_id, validate_config
 from .paths import (
+    ATTRIBUTES,
     MAX_FILE,
     MIB,
     Problem,
+    as_json,
     case_check,
     component,
+    digest,
     from_json,
     project_dir,
     project_file,
@@ -156,6 +159,13 @@ def rebuild(folder, head, objects, files):
 
 def pack(hist, snap):
     objects = collect(hist)
+    require(
+        sum(len(value) for value in snap.files.values())
+        + sum(len(item[1]) for item in objects.values())
+        + 64 * len(objects)
+        <= MAX_CONTENT,
+        "Файлы и история превышают лимит распаковки ZIP",
+    )
     verify(snap.head, objects, snap.files)
     buf = io.BytesIO()
     with tempfile.TemporaryDirectory() as temp:
@@ -170,7 +180,16 @@ def pack(hist, snap):
                         name in GIT_META or LOOSE.fullmatch(name) or name in snap.files,
                         "Лишний файл в экспорте",
                     )
-                    out.write(path, name)
+                    # Preserve round trips even for very compressible notes:
+                    # a legitimately repetitive file can exceed the anti-bomb ratio.
+                    method = (
+                        zipfile.ZIP_STORED
+                        if LOOSE.fullmatch(name) or path.stat().st_size >= 2 * MIB
+                        else zipfile.ZIP_DEFLATED
+                    )
+                    out.write(path, name, compress_type=method)
+            # Apply the same structure and size limits as the receiving machine.
+            list(entries(out))
     require(buf.tell() <= MAX_ZIP, "Архив превышает локальный лимит")
     return buf.getvalue()
 
@@ -194,13 +213,21 @@ def loose(name, raw, budget):
     return kind, data
 
 
+def desktop_metadata(entry):
+    """Finder ZIPs can put resource forks next to the single outer folder."""
+    filename = entry.rsplit("/", 1)[-1]
+    return filename in (".DS_Store", "Thumbs.db") or (
+        entry.startswith("__MACOSX/") and filename.startswith("._")
+    )
+
+
 def entries(archive):
     infos = archive.infolist()
     require(
         0 < len(infos) <= MAX_ENTRIES and sum(i.file_size for i in infos) <= MAX_CONTENT,
         "Проверьте размер ZIP",
     )
-    names = [i.filename for i in infos if not i.is_dir()]
+    names = [i.filename for i in infos if not i.is_dir() and not desktop_metadata(i.filename)]
     require(bool(names), "Пустой архив")
     first = names[0].split("/")[0]
     wrap = first + "/" if all(n.startswith(first + "/") for n in names) and first != ".git" else ""
@@ -223,6 +250,8 @@ def entries(archive):
             "unsafe_zip",
         )
         name = entry.removeprefix(wrap)
+        if desktop_metadata(entry):
+            continue
         require(name not in seen, "Повторяется путь в ZIP")
         seen.add(name)
         if info.is_dir():
@@ -238,10 +267,49 @@ def entries(archive):
     case_check(seen)
 
 
-def load(archive, folder):
+def complete_snapshot(files):
+    """Supply Pereplet's generated files only for a new independent history."""
+    files.setdefault(".gitattributes", ATTRIBUTES)
+    if "blocks.json" in files:
+        blocks = from_json(files["blocks.json"], "blocks.json")
+        # Preserve author JSON byte for byte when all IDs are already present.
+        with_ids = model.with_ids(blocks)
+        if with_ids != blocks:
+            files["blocks.json"] = as_json(with_ids)
+    check_files(files)
+    model.parse(files)
+    missing = []
+    catalog = media.catalogue(files)
+    for path in files:
+        if not path.startswith(media.ORIGINAL):
+            continue
+        name = path.removeprefix(media.ORIGINAL)
+        if media.COPY + name not in files:
+            missing.append(name)
+        elif name not in catalog:
+            # Never attest an arbitrary, unverified derivative as a verified copy.
+            copy = files[media.COPY + name]
+            require(
+                copy == files[path] or copy == media.compressed(name, files[path])[0],
+                f"{name} · без каталога нельзя проверить копию. Оставьте в ZIP оригинал.",
+                "stale_media",
+            )
+            media.inspect_image(name, copy)
+            catalog[name] = dict(source=digest(files[path]), copy=digest(copy))
+    if catalog and catalog != media.catalogue(files):
+        files[media.CATALOG] = as_json(catalog)
+    if missing:
+        media.register(files, missing)
+
+
+def load(archive, folder, *, preserve_history=True):
     files, meta, objects = {}, {}, {}
+    has_git = any(".git" in i.filename.split("/") for i in archive.infolist())
     total = 0
     for name, info in entries(archive):
+        if not preserve_history and name.startswith(".git/"):
+            # Deliberate working-copy import. Never extract, read or run this Git.
+            continue
         match = LOOSE.fullmatch(name)
         if match:
             oid = "".join(match.groups())
@@ -267,19 +335,20 @@ def load(archive, folder):
             total += info.file_size
             files[name] = archive.read(info)
         require(total <= MAX_CONTENT, "Слишком много данных для распаковки")
-    if meta or objects:
+    if has_git and preserve_history:
         require(
             meta.get(".git/HEAD") == MAIN and ".git/refs/heads/main" in meta and ".git/config" in meta,
-            "Предоставьте полный переносимый ZIP из Pereplet",
+            "История неполная. Выберите полный ZIP или начните новую историю.",
+            "incomplete_history",
         )
         validate_config(meta[".git/config"])
         head = meta[".git/refs/heads/main"].decode().strip()
         require(OID.fullmatch(head), "Неверная ссылка Git")
         verify(head, objects, files)
         rebuild(folder, head, objects, files)
-        return
-    if "project.json" not in files:
-        docs = [k for k in files if k.endswith(".hse.json")]
+        return "preserved"
+    if "project.json" not in files or "blocks.json" not in files:
+        docs = [k for k in files if k.endswith(".hse.json") or k == "project.json"]
         require(len(docs) == 1, "Нужна папка Pereplet или один файл .hse.json с изображениями")
         source = files.pop(docs[0])
         doc = from_json(source, docs[0])
@@ -298,6 +367,8 @@ def load(archive, folder):
         if files:
             media.register(work, list(files))
         files = work
+    else:
+        complete_snapshot(files)
     check_files(files)
     model.enforce(files, blank=True)
     for path, contents in files.items():
@@ -305,14 +376,15 @@ def load(archive, folder):
         write_atomic(folder / path, contents)
     h = History.init(folder)
     snap = h.snapshot()
-    h.commit(snap, snap.changed, "Открыта локальная папка")
+    h.commit(snap, snap.changed, "Импортирована презентация")
+    return "restarted" if has_git else "created"
 
 
-def unpack(data: bytes, folder: Path):
+def unpack(data: bytes, folder: Path, *, preserve_history=True):
     require(len(data) <= MAX_ZIP, "Слишком большой архив")
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            load(archive, folder)
+            return load(archive, folder, preserve_history=preserve_history)
     except (
         ValueError,
         KeyError,

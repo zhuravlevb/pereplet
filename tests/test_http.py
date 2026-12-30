@@ -164,7 +164,7 @@ def test_real_client_and_extension_api(tmp_path):
         assert api.get("/api/projects").json()[0]["head"] == sha
         path = "/api/libraries/test/projects/" + pid
         doc = api.get(path).json()
-        assert doc["references"] if "references" in doc else doc["meta"]["references"]
+        assert doc["meta"]["references"] == ["https://example.org/"]
         assert api.get(path + "/media/Первый.png").content.startswith(b"\x89PNG")
         assert api.get(path + "/media/.git").status_code == 400
         doc["blocks"][1]["caption"] = "Другая подпись"

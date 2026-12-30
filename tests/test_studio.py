@@ -193,7 +193,11 @@ def make_zip(entries):
 def test_legacy_and_hostile_zip(studio):
     demo = ROOT / "examples"
     archive = make_zip(
-        [("Копия/" + f.name, f.read_bytes()) for f in demo.iterdir() if f.name != "first.hse.json"]
+        [
+            ("Копия/" + f.name, f.read_bytes())
+            for f in demo.iterdir()
+            if f.is_file() and f.name != "first.hse.json"
+        ]
     )
     assert studio.load_archive("two", archive)["validation"]["blocks"] == 6
     link = zipfile.ZipInfo("sources/bad.txt")
@@ -226,3 +230,45 @@ def test_old_secret_blocks_export(studio, created):
     with pytest.raises(Problem) as ex:
         studio.export(*lib, snap["revision"])
     assert ex.value.code == "secret"
+
+
+def test_latest_read_cannot_authorize_overwriting_existing_edit(studio, created):
+    lib = ("one", created["project_id"])
+    path = Path(created["path"]) / "blocks.json"
+    initial = studio.status(*lib)
+    path.write_text(path.read_text().replace("Проверка", "Чужая правка"))
+    latest = studio.status(*lib)
+    revised = [{**created["blocks"][0], "text": "Первая правка агента"}]
+    for base in [None, latest["revision"]]:
+        with pytest.raises(Problem) as ex:
+            studio.update(*lib, latest["revision"], blocks=revised, baseline=base)
+        assert ex.value.code == "dirty"
+        assert "Чужая правка" in path.read_text()
+    with pytest.raises(Problem) as ex:
+        studio.update(*lib, initial["revision"], blocks=revised, baseline=initial["revision"])
+    assert ex.value.code == "stale"
+
+
+def test_repeated_edits_share_the_task_baseline(studio, created):
+    lib = ("one", created["project_id"])
+    initial = studio.status(*lib)
+    changed = initial
+    for value in ("Черновик", "Проверенный текст"):
+        revised = [{**created["blocks"][0], "text": value}]
+        changed = studio.update(*lib, changed["revision"], blocks=revised, baseline=initial["revision"])
+    saved = studio.save(
+        *lib, changed["revision"], changed["written"], "Отредактирован текст", baseline=initial["revision"]
+    )
+    assert len(studio.versions(*lib)) == 2 and not saved["changed"]
+    assert studio.get(*lib)["blocks"][0]["text"] == "Проверенный текст"
+
+
+def test_repetitive_notes_are_portable(studio, created):
+    lib = ("one", created["project_id"])
+    note = Path(created["path"]) / "sources/note.txt"
+    note.write_text("A" * (2 * 1024**2))
+    state = studio.status(*lib)
+    saved = studio.save(*lib, state["revision"], state["changed"], "Заметки", manual=True)
+    data = studio.export(*lib, saved["revision"])
+    opened = studio.load_archive("two", data)
+    assert (Path(opened["path"]) / "sources/note.txt").read_bytes() == note.read_bytes()

@@ -208,7 +208,7 @@ def read_file(path: Path, cap=MAX_FILE):
     with path.open("rb") as file:
         now = os.fstat(file.fileno())
         require(os.path.samestat(st, now), "Файл изменился", "stale", 409)
-        data = file.read(cap + 1)
+        data = file.read(st.st_size + 1)
     require(len(data) == st.st_size, "Файл изменился при чтении", "stale", 409)
     return data
 
@@ -247,6 +247,7 @@ def inventory(root: Path) -> dict[str, Path]:
 
 
 def write_atomic(path: Path, data: bytes):
+    require(not any(linked(p) for p in (path, *path.parents)), "Нельзя записывать через ссылки")
     path.parent.mkdir(parents=True, exist_ok=True)
     require(not any(linked(p) for p in (path, *path.parents)), "Нельзя записывать через ссылки")
     fd, name = tempfile.mkstemp(dir=path.parent, prefix=".pereplet-")

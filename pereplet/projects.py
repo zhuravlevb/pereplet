@@ -286,6 +286,7 @@ class Studio:
         added=None,
         message=None,
         received=False,
+        baseline=None,
     ):
         """Apply one edit. The UI saves it immediately. Agents group edits until save_version."""
         with self.project(lid, pid) as h:
@@ -312,6 +313,13 @@ class Studio:
             model.enforce(files, blank=True, allow_unoptimized=not message)
             paths = differences(state.files, files)
             require(not set(paths) & set(state.indexed), "Файл уже в индексе", "staged", 409)
+            # expected_revision catches races since the last read. A fresh read
+            # alone must never authorise overwriting the author's pending edits.
+            if not message:
+                editable = set(paths) & {"blocks.json", "project.json"}
+                if editable & set(state.changed):
+                    require(baseline, DIRTY, "dirty", 409)
+                    self.journal.check_paths(lid, pid, state.head, baseline, editable)
             if message and paths:
                 require(not state.changed, DIRTY, "dirty", 409)
             for name in paths:
@@ -396,7 +404,13 @@ class Studio:
             h.snapshot().expect(revision)
             return archive
 
-    def load_archive(self, lid, data):
+    def load_archive(self, lid, data, *, preserve_history=True):
         from .portable import unpack
 
-        return self._create(lid, lambda folder: unpack(data, folder))
+        def prepare(folder):
+            nonlocal history
+            history = unpack(data, folder, preserve_history=preserve_history)
+
+        history = None
+        result = self._create(lid, prepare)
+        return {**result, "import_history": history}
