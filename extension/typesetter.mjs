@@ -82,12 +82,19 @@ export function printBlock(block) {
     if (typeof block[name] === 'string')
       next[name] = typesetText(block[name], name === 'text' && block.format === 'html')
   }
+  if (block.type === 'infographic') {
+    next.columns = block.columns.map((s) => typesetText(s))
+    next.rows = block.rows.map(([label, ...values]) => [typesetText(label), ...values])
+  }
+  if (block.type === 'socials')
+    next.links = block.links.map((link) => (link.text ? { ...link, text: typesetText(link.text) } : link))
   return next
 }
 
 export function printDoc(doc) {
   return { ...doc, title: typesetText(doc.title), blocks: doc.blocks.map(printBlock) }
 }
+const unchanged = (a, b) => a === b || (Array.isArray(a) && JSON.stringify(a) === JSON.stringify(b))
 
 // Only fields that differ from the author file need a second representation.
 // For an untouched block retain the last verified remote spelling. A sync must
@@ -103,8 +110,8 @@ export function planTypography(body, enabled, common, targetTitle) {
     const delta = { id: b.id }
     const fields = writes.has(b.id) ? (enabled ? printBlock(b) : {}) : old.get(b.id) || {}
     for (const [key, value] of Object.entries(fields)) {
-      if (key === 'id' || b[key] === value) continue
-      if (writes.has(b.id) || prev.get(b.id)?.[key] === b[key]) delta[key] = value
+      if (key === 'id' || unchanged(b[key], value)) continue
+      if (writes.has(b.id) || unchanged(prev.get(b.id)?.[key], b[key])) delta[key] = value
     }
     if (Object.keys(delta).length > 1) printed.blocks.push(delta)
   }
@@ -151,8 +158,25 @@ export function restoreSpelling(doc, common) {
         raw = exact.get(b.id)
       if (!text || !raw || b.type !== raw.type) return b
       const next = { ...b }
-      for (const [key, value] of Object.entries(text))
-        if (key !== 'id' && matches(b[key], value)) next[key] = raw[key]
+      for (const [key, value] of Object.entries(text)) {
+        if (key === 'id') continue
+        if (matches(b[key], value)) next[key] = raw[key]
+        // A remote edit to a data point or URL should not rewrite all labels.
+        if (!Array.isArray(b[key]) || !Array.isArray(value) || !Array.isArray(raw[key])) continue
+        if (key === 'columns')
+          next.columns = b.columns.map((s, i) => (matches(s, value[i]) ? raw.columns[i] : s))
+        if (key === 'rows')
+          next.rows = b.rows.map(([s, ...numbers], i) => [
+            matches(s, value[i]?.[0]) ? raw.rows[i][0] : s,
+            ...numbers,
+          ])
+        if (key === 'links')
+          next.links = b.links.map((link, i) =>
+            link.text && raw.links[i]?.text && matches(link.text, value[i]?.text)
+              ? { ...link, text: raw.links[i].text }
+              : link,
+          )
+      }
       return next
     }),
   }

@@ -93,3 +93,38 @@ test('У HTML меняются только видимые слова, без р
   })
   assert.deepEqual(doc, original)
 })
+
+import { planTypography, printVersion, restoreSpelling } from '../extension/typesetter.mjs'
+import blockCases from './blocks.json' with { type: 'json' }
+
+test('Типограф набирает подписи диаграмм и соцсетей. Числа, адреса и ID сохраняются дословно', () => {
+  const desired = {
+    title: blockCases.title,
+    blocks: blockCases.blocks.map((b, i) => ({ ...b, id: 'example-' + i })),
+  }
+  const body = { desired, remoteOps: desired.blocks.map((b) => ({ id: b.id, action: 'append' })) }
+  planTypography(body, true)
+  const copy = printVersion(body)
+  assert.equal(copy.blocks[3].author, 'Редакция «Поля»')
+  assert.equal(copy.blocks[10].rows[1][0], 'В\u00a0обед')
+  assert.equal(copy.blocks[10].columns[1], 'В\u00a0субботу')
+  assert.equal(copy.blocks[16].links[1].text, 'Заметки о\u00a0печати')
+  for (const [i, b] of desired.blocks.entries()) {
+    for (const k of ['files', 'url', 'project_ids', 'colors', 'card_ids', 'questionnaire_id', 'id'])
+      assert.deepEqual(copy.blocks[i][k], b[k])
+  }
+  const common = structuredClone({ doc: desired, print: body.print })
+  const incoming = structuredClone(copy)
+  assert.deepEqual(restoreSpelling(incoming, common), desired)
+  const next = { desired: structuredClone(desired), remoteOps: [] }
+  planTypography(next, true, common)
+  assert.deepEqual(printVersion(next), copy)
+  incoming.blocks[10].rows[1][2] = '150,00'
+  incoming.blocks[16].links[1].url = 'https://example.org/new'
+  const result = restoreSpelling(incoming, common)
+  assert.deepEqual(result.blocks[10].rows[1], ['В обед', '125', '150,00'])
+  assert.deepEqual(result.blocks[16].links[1], {
+    ...desired.blocks[16].links[1],
+    url: 'https://example.org/new',
+  })
+})

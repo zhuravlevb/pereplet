@@ -18,6 +18,9 @@ const fieldName = (key) =>
     caption: t('подпись', 'caption'),
     author: t('автор', 'author'),
     source: t('источник', 'source'),
+    columns: t('столбец', 'column'),
+    rows: t('строка', 'row'),
+    links: t('ссылка', 'link'),
   })[key] || l('title')
 function changes(doc, printed) {
   const output = []
@@ -32,8 +35,14 @@ function changes(doc, printed) {
   add(l('title'), doc.title, printed.title)
   doc.blocks.forEach((b, i) => {
     for (const key of Object.keys(b)) {
+      const label = i + 1 + '. ' + fieldName(key)
+      if (['rows', 'columns', 'links'].includes(key)) {
+        const words = (item) => (key === 'rows' ? item[0] : key === 'links' ? item.text : item)
+        b[key].forEach((item, j) => add(label + ' ' + (j + 1), words(item), words(printed.blocks[i][key][j])))
+        continue
+      }
       const visible = (text) => (key === 'text' && b.format === 'html' ? richParts(text).plain : text)
-      add(i + 1 + '. ' + fieldName(key), visible(b[key]), visible(printed.blocks[i][key]))
+      add(label, visible(b[key]), visible(printed.blocks[i][key]))
     }
   })
   return output
