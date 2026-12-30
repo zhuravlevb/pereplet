@@ -1,0 +1,210 @@
+"""Run a toolbar click and two-way transfer in the actual MV3 build.
+
+Use the disconnected test container. Playwright fulfils the entire disposable
+editor page and its sample assets locally. There are no real network calls to a
+site. No additional extension permissions, flags or session grants are injected.
+"""
+
+import hashlib
+import os
+
+from extension_e2e import EXTENSION_ORIGIN, ROOT, SCREENS, expect, inspection_copy, run
+
+DRAFT = "https://hsedesign.ru/edit/" + "a" * 32
+FILES = "https://files.mediiia.ru/local/"
+
+
+def scenario(tab, service, settings):
+    sample = {name: (ROOT / "examples" / name).read_bytes() for name in ("field.png", "pole-cover.jpg")}
+    title = "Пробный оттиск"
+    doc = service.create(
+        "works",
+        title,
+        blocks=[
+            {
+                "type": "quote",
+                "text": "В печати есть ритм.",
+                "author": "Художник",
+                "marks": "type2",
+                "color": "#000000",
+            },
+            {"type": "image", "files": ["field.png"], "caption": "Поле"},
+            {"type": "text", "text": "Набросок для каталога."},
+        ],
+        assets=sample,
+        cover="pole-cover.jpg",
+        background="#153428",
+    )
+    ctx = tab.context
+    log = []
+    errors = []
+
+    def locally(route):
+        req = route.request
+        if req.url == DRAFT and req.is_navigation_request():
+            log.append("editor")
+            route.fulfill(
+                content_type="text/html",
+                body="""<!doctype html>
+                <div id="root"><div class="project-edit-longread">Offline test</div></div>
+                <div id="lg-presentation-portal"><div></div></div>""",
+            )
+        elif req.url in (FILES + name for name in sample):
+            name = req.url.removeprefix(FILES)
+            log.append(name)
+            assert "cookie" not in req.headers and "referer" not in req.headers
+            route.fulfill(
+                content_type="image/jpeg" if name.endswith(".jpg") else "image/png",
+                body=sample[name],
+                headers={"Access-Control-Allow-Origin": "https://hsedesign.ru"},
+            )
+        else:
+            errors.append("Unexpected request")
+            route.abort()
+
+    ctx.route("https://**/*", locally)
+    tab.on("pageerror", lambda e: errors.append(str(e)))
+    tab.goto(DRAFT)
+    assert log == ["editor"]
+    tab.add_script_tag(path=str(ROOT / "tests/tab-fixture.js"), type="module")
+    tab.wait_for_function("() => !!window.checkEditor")
+    cdp = ctx.browser.new_browser_cdp_session()
+    tabs = cdp.send("Target.getTargets", {"filter": [{"type": "tab"}]})["targetInfos"]
+    chosen = next(t for t in tabs if t["url"] == DRAFT)
+    with ctx.expect_page(timeout=15000) as opened:
+        cdp.send(
+            "Extensions.triggerAction",
+            {"targetId": chosen["targetId"], "id": EXTENSION_ORIGIN.split("://")[1]},
+        )
+    page = opened.value
+    cdp.detach()
+    page.wait_for_url(EXTENSION_ORIGIN + "/index.html")
+    page.set_default_timeout(12000)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+
+    def btn(label):
+        return page.get_by_role("button", name=label, exact=True).first
+
+    def editor():
+        return tab.evaluate("window.checkEditor()")
+
+    def finished():
+        btn("Открыть в Pereplet").wait_for(timeout=40000)
+        assert not errors, errors
+
+    def shot(name):
+        page.mouse.move(0, 0)
+        page.evaluate("document.fonts.ready")
+        page.screenshot(path=SCREENS / (name + ".png"))
+        if os.getenv("PEREPLET_INSPECT_UI"):
+            inspection_copy(page, name, settings.api_key)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+
+    modal = page.locator("dialog[open]")
+    try:
+        page.locator("input[name=key]").fill(settings.api_key)
+        btn("Подключить").click()
+        page.locator(".card-body").filter(has_text=title).click()
+        btn("Перенести").click()
+        btn("Перенести в HSE Design").click()
+        expect(btn("Перенести в черновик HSE Design")).to_be_enabled()
+        assert editor()["log"] == []
+        shot("53-draft-review")
+        btn("Перенести в черновик HSE Design").click()
+        finished()
+        saved = editor()
+        assert saved["log"] == [
+            "background",
+            "add:quote",
+            "upload:field.png",
+            "add:image",
+            "add:normal",
+            "upload:pole-cover.jpg",
+            "cover",
+        ], saved["log"]
+        assert saved["project"]["additionalInfo"]["color"] == "#153428"
+        assert saved["project"]["tags"] == ["private-tag"]
+        assert saved["project"]["titleImages"][0]["fileId"] == "upload2"
+        print("Checked toolbar grant, settings, attachments and successful verification", flush=True)
+        btn("Открыть в Pereplet").click()
+        btn("Изменить · 1").click()
+        modal.locator('input[value="type1"]').check()
+        btn("Сохранить версию").click()
+        modal.wait_for(state="hidden")
+        page.locator(".line").nth(2).hover()
+        btn("Изменить · 3").click()
+        btn("Убрать блок").click()
+        btn("Убрать блок").click()
+        modal.wait_for(state="hidden")
+        page.locator(".line .grip").nth(1).press("ArrowUp")
+        expect(page.locator("body")).not_to_have_attribute("aria-busy", "true", timeout=20000)
+        assert service.get("works", doc["project_id"])["blocks"][0]["type"] == "image"
+        btn("Перенести").click()
+        btn("Сверить изменения").click()
+        consent = page.get_by_role("checkbox", name="Подтверждаю удаление из черновика")
+        expect(page.locator("aside .op-list")).to_contain_text("1. Цитата, Лапки")
+        expect(consent).not_to_be_checked()
+        expect(btn("Применить изменения")).to_be_disabled()
+        expect(page.locator(".review")).to_contain_text("Набросок для каталога.")
+        consent.check()
+        expect(btn("Применить изменения")).to_be_enabled()
+        btn("Назад").click()
+        btn("Сверить изменения").click()
+        expect(consent).not_to_be_checked()
+        expect(btn("Применить изменения")).to_be_disabled()
+        page.locator(".toast").wait_for(state="hidden")
+        shot("54-confirm-removal")
+        assert editor()["log"] == saved["log"]
+        consent.check()
+        btn("Применить изменения").click()
+        finished()
+        now = editor()
+        assert now["log"] == saved["log"] + ["replace:post0", "remove:post2", "move:post1:-1"], now["log"]
+        assert [r["style"] for r in now["rows"]] == ["image", "quote"]
+        assert "type1" in str(now["rows"][1]["additionalInfo"])
+        assert now["project"] == saved["project"]
+        assert log == ["editor"], log
+        jobs = service.journal.jobs()
+        assert len(jobs) == 2
+        for job in jobs:
+            record = service.journal.jobs(job["id"])
+            assert record["state"] == "done"
+            assert all(
+                s not in str(record)
+                for s in ["private-sign", "private-tag", "mock-artist", FILES, settings.api_key]
+            )
+        print(
+            "Checked review reset, explicit delete consent, marks, position, journal and retained uploads",
+            flush=True,
+        )
+        btn("Библиотека").click()
+        btn("Сохранить в Pereplet").click()
+        btn("Проверить перед сохранением").click()
+        expect(btn("Сохранить в Pereplet")).to_be_enabled()
+        btn("Сохранить в Pereplet").click()
+        finished()
+        reverse = next(j for j in service.journal.jobs() if j["kind"] == "pull")
+        assert reverse["project"] != doc["project_id"]
+        received = service.get(reverse["library"], reverse["project"])
+        assert received["meta"]["background"] == "#153428"
+        assert (
+            received["validation"]["cover"]["source"]
+            == hashlib.sha256(sample["pole-cover.jpg"]).hexdigest()
+        )
+        assert received["blocks"][1]["marks"] == "type1"
+        assert len(service.versions(reverse["library"], reverse["project"])) == 1
+        assert editor() == now
+        assert log.count("field.png") == log.count("pole-cover.jpg") == 2, log
+        print(
+            "Checked reverse transfer from the bound tab, JPEG and media hashes, no extra writes",
+            flush=True,
+        )
+    except Exception:
+        page.screenshot(path=SCREENS / "tab-failure.png")
+        print("Progress", editor()["log"], "intercepted", log, "errors", errors, flush=True)
+        print("UI", page.locator("body").inner_text()[-720:].replace(settings.api_key, "***"), flush=True)
+        raise
+
+
+if __name__ == "__main__":
+    run(scenario)
