@@ -267,6 +267,21 @@ dialog::backdrop {background:var(--scrim)}
 .aside-title {justify-content:space-between;padding:12px 12px 16px}
 .aside-title h2,.viewbar h2 {font-size:21px;letter-spacing:-.04em}
 .outline nav {display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.structure>:not(nav,.validation) {flex:none}
+.structure nav {overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;position:relative;min-height:0}
+.structure .validation {overflow-y:auto;max-height:24dvh;flex:none}
+.structure .line {position:relative;min-height:42px}
+.structure .line:hover:not(.selected) {background:var(--subtle)}
+.structure .line:has(.grip) .line-label {padding-left:4px}
+.structure .line button:focus-visible {outline-offset:-3px}
+.structure button.grip {--button:32px;--icon:18px;cursor:grab;color:var(--sub);touch-action:none;user-select:none;align-self:stretch}
+.structure .selected button.grip {color:var(--on-accent)}
+.structure nav.sorting {cursor:grabbing;user-select:none;overflow-anchor:none}
+.sorting .line:not(.dragging) {transition:transform .13s ease}
+.structure .sorting .dragging,.structure .sorting .dragging:hover:not(.selected) {
+  z-index:2;background:var(--accent);color:var(--on-accent);outline:1px solid var(--on-accent);outline-offset:-1px
+}
+.structure .sorting .dragging button,.structure .sorting .dragging .line-label span:first-child {cursor:grabbing;color:inherit;background:transparent}
 .line {border-radius:var(--control);font-size:14px;--icon:17px}
 .line .line-label {justify-content:flex-start;flex:auto;min-width:0;gap:12px;padding:12px;border-radius:inherit;color:inherit}
 .line-label span:first-child {font-size:13px;color:var(--sub)}
@@ -398,6 +413,7 @@ progress.full::-webkit-progress-value {border-radius:9px}
   .grid {grid-template-columns:repeat(2,minmax(0,1fr))}
   .settings-grid,.activity-grid,.transfer-grid,.workspace.has-outline {grid-template-columns:minmax(0,1fr)}
   .workspace .outline {position:static;max-height:360px}
+  .workspace .outline.structure {max-height:75dvh}
   .workspace:not(.history) .outline {order:0}
   .outline .line .line-buttons {visibility:visible}
   .timeline .version {min-height:80px}
@@ -472,6 +488,10 @@ progress.full::-webkit-progress-value {border-radius:9px}
   .topbar .journal-link {font-size:13px}
   .tabs button:not(.icon) {padding:8px}
   .hero-actions {flex-wrap:wrap}
+}
+@media(max-height:500px) {
+  .workspace .outline.structure {max-height:none;position:static}
+  .structure nav {max-height:55dvh}
 }
 @media(prefers-reduced-motion:reduce) {
   * {scroll-behavior:auto!important;transition:none!important}

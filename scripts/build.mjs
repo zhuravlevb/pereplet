@@ -15,7 +15,7 @@ const release = parse('package.json')
 const manifest = parse('extension/manifest.json')
 if (manifest.version !== release.version) throw Error('Manifest version mismatch')
 const shapes = `archive-restore arrow-left arrow-left-right arrow-right book-open check chevron-down
-  chevron-right chevron-up circle-alert circle-check circle-dashed circle-dot copy ellipsis external-link
+  chevron-right grip-vertical circle-alert circle-check circle-dashed circle-dot copy ellipsis external-link
   eye file-archive file-plus-2 files folder folder-down folder-input folder-open git-commit-horizontal
   git-compare globe hard-drive history image images info link-2 minus monitor moon panel-left-close
   panel-left-open pause pencil plus refresh-cw replace rotate-ccw scan search settings settings-2

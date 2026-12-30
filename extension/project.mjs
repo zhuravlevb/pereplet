@@ -19,6 +19,7 @@ import {
 } from './ui.mjs'
 import { cardMenu } from './library.mjs'
 import { normalize } from './model.mjs'
+import { dragBlock, reorder } from './reorder.mjs'
 
 const filename = (names) => names?.join(', ')
 const indexLabel = (i) => String(i + 1).padStart(2, '0')
@@ -254,27 +255,82 @@ function editBlock(i, add = false) {
     },
   )
 }
-async function move(i, delta) {
-  if (s.doc.changed.length) return saveChanges(s.doc)
-  const blocks = s.doc.blocks.slice()
-  blocks.splice(i + delta, 0, ...blocks.splice(i, 1))
-  await api.edit(s.doc, { blocks, message: t('Изменён порядок блоков', 'Reordered blocks') })
-  await openProject(s.doc, i + delta)
+async function move(doc, from, to) {
+  if (s.doc !== doc || s.page !== 'preview' || s.view !== 'project') throw Error('stale')
+  if (from === to) return
+  const blocks = reorder(doc.blocks, from, to)
+  const message = t(
+    `Блок ${from + 1} перемещён на место ${to + 1}`,
+    `Moved block ${from + 1} to position ${to + 1}`,
+  )
+  const next = await api.edit(doc, { blocks, message })
+  if (s.doc !== doc) return
+  s.doc = s.shown = next
+  s.selected = to
+  s.versions = await api.versions(next)
+  toast(message)
+  requestAnimationFrame(() => {
+    if (s.doc !== next) return
+    const handle = document.querySelectorAll('.structure .grip')[to]
+    handle?.focus({ preventScroll: true })
+    handle?.closest('.line').scrollIntoView({ block: 'nearest' })
+  })
+}
+function handle(doc, i) {
+  const size = doc.blocks.length
+  if (size < 2) return nothing
+  const commit = (to) => act(() => (doc.changed.length ? saveChanges(doc) : move(doc, i, to)))
+  const keyboard = (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+    const to = { ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: size - 1 }[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    if (!e.repeat && to >= 0 && to < size && to !== i) void commit(to)
+  }
+  function choosePosition(e) {
+    // A real drag also dispatches click. Only a tap or keyboard activation opens the picker.
+    if ((e.detail && e.currentTarget.dataset.dragged) || s.busy) return
+    if (doc.changed.length) return saveChanges(doc)
+    let to = i
+    dialog(
+      t('Переместить блок ', 'Move block ') + (i + 1),
+      html`
+       <div class="field"><span>${t('Новое место в списке', 'New position')}</span>
+       ${options(
+         doc.blocks.map((_, j) => [String(j), String(j + 1)]),
+         String(to),
+         (v) => {
+           to = Number(v)
+         },
+         t('Позиция блока', 'Block position'),
+         'wide',
+       )}</div>`,
+      t('Переместить', 'Move'),
+      () => move(doc, i, to),
+    )
+  }
+  return html`<button class="icon grip" type="button" aria-label=${t('Переместить блок ', 'Move block ') + (i + 1)}
+    aria-keyshortcuts="ArrowUp ArrowDown Home End" aria-describedby="grip-help"
+    title=${t('Перетащите блок или нажмите, чтобы выбрать место', 'Drag the block or click to choose a position')}
+    @pointerdown=${(e) => {
+      if (!s.busy && !s.running) dragBlock(e, commit)
+    }}
+    @keydown=${keyboard} @click=${choosePosition}>${icon('grip-vertical')}</button>`
 }
 function outline() {
   const blocks = s.doc.blocks
-  return html`<aside class="outline">
+  return html`<aside class="outline structure">
     <div class="row aside-title"><h2>${t('Структура', 'Outline')}</h2><span class="muted">${blocks.length}</span></div>
-    <nav>${blocks.map(
+    ${!s.offline && blocks.length > 1 ? html`<span id="grip-help" hidden>${t('Перетащите блок, выберите место по нажатию или перемещайте клавишами вверх и вниз.', 'Drag the block, click to choose a position, or use the up and down arrow keys.')}</span>` : nothing}
+    <nav aria-label=${t('Блоки презентации', 'Presentation blocks')}>${blocks.map(
       (b, i) => html`<div class="line ${s.selected === i ? 'selected' : ''}">
+      ${s.offline ? nothing : handle(s.doc, i)}
       <button type="button" class="line-label" aria-current=${s.selected === i ? 'true' : 'false'} title=${b.anchor || b.text || blockLabel(b.type)} @click=${() => reveal(i)}>
         <span>${indexLabel(i)}</span><span>${b.anchor || blockLabel(b.type)}</span></button>
       ${
         s.offline
           ? nothing
           : html`<div class="line-buttons">
-        ${ib('chevron-up', t('Выше', 'Move up') + ' · ' + (i + 1), () => act(() => move(i, -1)), '', !i)}
-        ${ib('chevron-down', t('Ниже', 'Move down') + ' · ' + (i + 1), () => act(() => move(i, 1)), '', i === blocks.length - 1)}
         ${ib('pencil', l('change') + ' · ' + (i + 1), () => editBlock(i))}
       </div>`
       }</div>`,

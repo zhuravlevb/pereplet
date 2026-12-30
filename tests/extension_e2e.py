@@ -170,7 +170,7 @@ def lifecycle(page, service, btn, shot):
     btn("Библиотека").click()
     card(renamed).click()
     page.locator(".outline .line").first.wait_for()
-    btn("Ниже · 1").click()
+    btn("Переместить блок 1").drag_to(btn("Переместить блок 2"))
     expect(page.locator(".line-label").first).to_contain_text("Текст", timeout=25000)
     btn("Добавить блок").click()
     modal.locator("textarea[name=text]").fill("Остановка у набережной")
@@ -577,7 +577,7 @@ def test_ui(page, service, settings):
         raise
 
 
-def run():
+def run(scenario=test_ui):
     with tempfile.TemporaryDirectory() as work:
         path = Path(work)
         libs = [Library("works", path / "works", "~/Pereplet"), Library("study", path / "study", "~/Учёба")]
@@ -631,7 +631,7 @@ def run():
                     if not ctx.service_workers:
                         ctx.wait_for_event("serviceworker", timeout=15000)
                     assert ctx.service_workers[0].url == EXTENSION_ORIGIN + "/start.js"
-                    test_ui(ctx.new_page(), service, settings)
+                    scenario(ctx.new_page(), service, settings)
                 finally:
                     ctx.close()
         finally:
