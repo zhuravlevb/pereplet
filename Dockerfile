@@ -5,6 +5,7 @@ ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b
 FROM scratch AS ui-files
 COPY scripts/build.mjs /src/scripts/build.mjs
 COPY extension/ /src/extension/
+COPY skills/pereplet/references/project.schema.json /src/skills/pereplet/references/project.schema.json
 COPY examples/*.json examples/*.png examples/pole-cover.jpg /src/examples/
 
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS ui

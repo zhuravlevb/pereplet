@@ -1,11 +1,6 @@
-// HSE Design interchange v1. The same file ships in the skill and the extension.
-export const layouts = {
-  heading: { style: 'colored', label: 'Заголовок', limit: 800 },
-  text:    { style: 'normal', label: 'Текст', limit: 2400 },
-  image:   { style: 'image', label: 'Изображение', min: 1, max: 1 },
-  pair:    { style: 'two_pictures', label: 'Два изображения', min: 2, max: 2 },
-  slider:  { style: 'slider', label: 'Галерея', min: 2, max: 15 }
-}
+// Shared HSE Design interchange contract. Bundled offline with the extension.
+import {layouts, single, blockSpec, checkSpec, checkChart, imageFile, measureBinary} from './contracts.mjs'
+export {layouts} from './contracts.mjs'
 export const maxBytes = 16 * 1024 * 1024 // Conservative transport limit per file in this extension.
 export const maxJson = 1024 * 1024
 export const uniqueNames = doc => [...new Set(doc.blocks.flatMap(b => b.files || []))]
@@ -60,43 +55,28 @@ export function normalize(doc) {
   check(doc.version === 1, 'Нужна версия формата 1')
   const title = plain(doc.title, 150, 'Название')
   check(Array.isArray(doc.blocks) && doc.blocks.length > 0 && doc.blocks.length <= 100, 'Допустимо от 1 до 100 блоков за импорт')
-  const anchors = new Set()
-  const blocks = doc.blocks.map((b, i) => {
+  const anchors = new Set(), singles = new Set()
+  const blocks = doc.blocks.map((input, i) => {
     const where = 'Блок ' + (i + 1)
-    const type = b?.type
-    check(typeof type === 'string' && Object.hasOwn(layouts, type), where + ' — выберите text, heading, image, slider или pair')
-    const rule = layouts[type]
-    keys(b, ['type','anchor', ...(rule.limit ? ['text'] : ['files','caption']), ...(type === 'heading' ? ['color'] : []), ...(type === 'text' ? ['format'] : [])], where)
-    const out = { type }
-    if ('anchor' in b) {
-      out.anchor = plain(b.anchor, 60, where + ', пункт меню')
-      const a = out.anchor.toLowerCase().replace(/\s+/gu,' ')
+    const type = input?.type
+    check(typeof type === 'string' && Object.hasOwn(layouts, type), where + ' — неизвестный тип блока')
+    // Keep the original importer’s stable ordering, including anchor before text.
+    const b={type,...(Object.hasOwn(input,'anchor')?{anchor:input.anchor}:{}),...input}
+    if (Array.isArray(b.files)) b.files=b.files.map(n=>typeof n==='string'?n.normalize('NFC'):n)
+    checkSpec(blockSpec(b),b,where,safeLink)
+    if (single.includes(type)) {
+      check(!singles.has(type),where+' — блок можно добавить только один раз')
+      singles.add(type)
+    }
+    if (b.anchor) {
+      const a = b.anchor.trim().toLowerCase().replace(/\s+/gu,' ')
       check(!anchors.has(a), where + ' — пункт меню повторяется')
       anchors.add(a)
     }
-    if (rule.limit) {
-      if (Object.hasOwn(b,'format')) {
-        check(b.format==='html',where+' — неизвестный формат текста')
-        richParts(b.text,where)
-        out.format='html'
-        out.text=b.text.trim()
-      } else out.text = plain(b.text, rule.limit, where)
-      if (type === 'heading') {
-        out.color = 'color' in b ? b.color : '#151515'
-        check(typeof out.color === 'string' && /^#[\da-f]{6}$/i.test(out.color), where + ' — цвет задаётся в формате #RRGGBB')
-      }
-    } else {
-      check(Array.isArray(b.files) && b.files.length >= rule.min && b.files.length <= rule.max,
-        where + ' — нужно файлов ' + (rule.min === rule.max ? rule.min : rule.min + '–' + rule.max))
-      out.files = b.files.map(raw => {
-        const name = plain(raw, 175, where + ', имя файла').normalize('NFC')
-        check(!/[/\\:*?"|\r\n\t]/.test(name) && !name.startsWith('.') && /\.(?:png|gif|jpe?g)$/i.test(name),
-          where + ' — укажите имя JPG, PNG или GIF без пути и URL')
-        return name
-      })
-      if ('caption' in b) out.caption = plain(b.caption, 200, where + ', подпись')
-    }
-    return out
+    if (b.format==='html') richParts(b.text,where)
+    if (type==='heading' && !b.color) b.color='#151515'
+    if (type==='infographic') checkChart(b,where)
+    return b
   })
   return {version: 1, title, blocks}
 }
@@ -108,6 +88,7 @@ export function parse(text) {
   return normalize(obj)
 }
 export function measure(name, data) {
+  if (!imageFile(name)) return measureBinary(name,data)
   const size = data.byteLength
   check(size > 15 && size <= maxBytes, name + ' — повреждённый файл или размер более 16 МиБ')
   const buf = new DataView(data.buffer, data.byteOffset, size)
