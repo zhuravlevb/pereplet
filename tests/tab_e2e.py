@@ -7,8 +7,11 @@ site. No additional extension permissions, flags or session grants are injected.
 
 import hashlib
 import os
+import random
+from io import BytesIO
 
 from extension_e2e import EXTENSION_ORIGIN, ROOT, SCREENS, expect, inspection_copy, run
+from PIL import Image
 
 DRAFT = "https://hsedesign.ru/edit/" + "a" * 32
 FILES = "https://files.mediiia.ru/local/"
@@ -16,6 +19,14 @@ FILES = "https://files.mediiia.ru/local/"
 
 def scenario(tab, service, settings):
     sample = {name: (ROOT / "examples" / name).read_bytes() for name in ("field.png", "pole-cover.jpg")}
+    large = os.getenv("PEREPLET_TEST_LARGE") == "1"
+    if large:
+        # A reproducible fixture that still exceeds two 3 MiB slices after PNG optimization.
+        size = (1536, 1440)
+        pixels = random.Random(42).randbytes(3 * size[0] * size[1])
+        stream = BytesIO()
+        Image.frombytes("RGB", size, pixels).save(stream, "PNG", compress_level=1)
+        sample["field.png"] = stream.getvalue()
     title = "Пробный оттиск"
     doc = service.create(
         "works",
@@ -35,6 +46,10 @@ def scenario(tab, service, settings):
         cover="pole-cover.jpg",
         background="#153428",
     )
+    expected = {a["name"]: a["copy"] for a in doc["validation"]["assets"]}
+    if large:
+        field = next(a for a in doc["validation"]["assets"] if a["name"] == "field.png")
+        assert min(field["bytes"], len(sample["field.png"])) > 6 * 1024 * 1024
     ctx = tab.context
     log = []
     errors = []
@@ -93,6 +108,8 @@ def scenario(tab, service, settings):
         assert not errors, errors
 
     def shot(name):
+        if large:
+            return
         page.mouse.move(0, 0)
         page.evaluate("document.fonts.ready")
         page.screenshot(path=SCREENS / (name + ".png"))
@@ -126,6 +143,7 @@ def scenario(tab, service, settings):
         assert saved["project"]["additionalInfo"]["color"] == "#153428"
         assert saved["project"]["tags"] == ["private-tag"]
         assert saved["project"]["titleImages"][0]["fileId"] == "upload2"
+        assert tab.evaluate("window.checkUploads()") == expected
         print("Checked toolbar grant, settings, attachments and successful verification", flush=True)
         btn("Открыть в Pereplet").click()
         btn("Изменить · 1").click()
@@ -193,6 +211,11 @@ def scenario(tab, service, settings):
             == hashlib.sha256(sample["pole-cover.jpg"]).hexdigest()
         )
         assert received["blocks"][1]["marks"] == "type1"
+        image = received["blocks"][0]["files"][0]
+        asset = next(a for a in received["validation"]["assets"] if a["name"] == image)
+        assert asset["source"] == hashlib.sha256(sample["field.png"]).hexdigest()
+        if large:
+            print("Verified three slices in each direction through chrome.scripting", flush=True)
         assert len(service.versions(reverse["library"], reverse["project"])) == 1
         assert editor() == now
         assert log.count("field.png") == log.count("pole-cover.jpg") == 2, log

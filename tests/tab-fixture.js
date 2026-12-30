@@ -19,7 +19,9 @@ const project = {
 localStorage.setItem('userId', actor)
 const log = []
 const rows = []
+const receipts = {}
 window.checkEditor = () => ({ log, rows, project })
+window.checkUploads = () => ({ ...receipts })
 const assert = (ok) => {
   if (!ok) throw Error('Unexpected request in the offline editor')
 }
@@ -158,8 +160,10 @@ const BRGUploader = {
   create(host, done) {
     return {
       uppy: { on() {}, close() {} },
-      upload(file) {
+      async upload(file) {
         assert(file instanceof File && file.size > 1000)
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))
+        receipts[file.name] = Array.from(digest, (n) => n.toString(16).padStart(2, '0')).join('')
         log.push('upload:' + file.name)
         done('upload' + ++uploaded)
       },
