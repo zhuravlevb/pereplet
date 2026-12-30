@@ -1,7 +1,7 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: Pereplet (pinned) · redesign: polish · posture: restrained · signature: square library tiles, selected version and verified block count */
 /* Hallmark · pre-emit critique: P4 H4 E3 S4 R4 V3 · weakest: E, cramped titles and delayed focus. Size tiles to their content and draw the focus ring immediately. */
 /* Presentation colours and typography live in a separate shadow root. */
-/* Hallmark · waive 39b · .card-body, .welcome-demo and .log · One keyboard stop for each complete presentation tile or two-line journal row. */
+/* Hallmark · waive 39b · .card-body, .welcome-demo, .log, .decision · One keyboard stop per tile, journal entry or conflict option, including its preview. */
 /* Hallmark · answered F4 · The launch help and file opener are transparent text controls. Only the connect button has a mint fill. */
 /* Hallmark · answered F7 · Library tiles deliberately repeat the reference grid. Transfer progress, single-column previews and plain history rows use other layouts. */
 :root {
@@ -346,6 +346,8 @@ summary {cursor:pointer}
 .conflict {gap:12px}
 .decision {flex-direction:column;justify-content:flex-start;align-items:stretch;text-align:left;padding:16px;gap:16px;border:1px solid var(--line)}
 .decision span {font-weight:400;overflow-wrap:anywhere;line-height:1.4;white-space:pre-wrap}
+.decision img {width:100%;height:auto;max-height:210px;object-fit:contain;object-position:left center}
+.op-list li>span:last-child {overflow-wrap:anywhere;text-align:right}
 .progress {min-height:clamp(450px,63vh,770px)}
 .progress h2 {max-width:25ch;font-size:clamp(24px,2.2vw,40px)}
 .progress>.row:last-child {justify-content:flex-start}

@@ -2,7 +2,15 @@ import { api, transport } from './api.mjs'
 import { inEditor } from './editor.mjs'
 import { boundSend } from './binding.mjs'
 import { ModelEditor, ModelStore } from './simulator.mjs'
-import { execute, inspectResume, planTransfer, plannedUploads, progressOf, uid } from './transfer.mjs'
+import {
+  execute,
+  fetchAttachment,
+  inspectResume,
+  planTransfer,
+  plannedUploads,
+  progressOf,
+  uid,
+} from './transfer.mjs'
 import { nativeBlock, readRemote } from './merge.mjs'
 import { bytes, date, count, blockLabel, explain } from './i18n.mjs'
 import {
@@ -23,6 +31,7 @@ import {
   destination,
   chooseLibrary,
   back,
+  urlOf,
 } from './ui.mjs'
 
 const store = new ModelStore()
@@ -55,6 +64,7 @@ const initial = (kind, mode) => ({
   library: chooseLibrary(),
   step: 'select',
   choices: {},
+  thumbnails: new Map(),
   selected: null,
   doc: kind === 'pull' ? null : s.doc,
   editing: false,
@@ -94,6 +104,24 @@ export function pull(mode = 'hse', id = null) {
     window.scrollTo(0, 0)
   })
 }
+async function loadChoices(m, plan) {
+  const { job } = plan
+  for (const c of plan.conflicts) {
+    if (!mediaChanged(c)) continue
+    for (const block of [c.local, c.remote]) {
+      for (const digest of block?.media || []) {
+        if (m.thumbnails.has(digest)) continue
+        const local = m.doc.validation.assets.find((row) => row.copy === digest && !row.error)
+        const pair = Object.entries(job.body.files).find(([, meta]) => meta.hash === digest)
+        if (!local && !pair) throw Error('missing_media')
+        const blob = local
+          ? await api.media(m.doc, local.name)
+          : await fetchAttachment(job, transport(m.editor), job.body.expected.stamp, ...pair)
+        m.thumbnails.set(digest, urlOf(blob))
+      }
+    }
+  }
+}
 async function preparePlan() {
   const m = s.transfer
   m.error = null
@@ -101,7 +129,7 @@ async function preparePlan() {
     m.editor = getEditor(m.mode, m.selected)
     const common =
       m.kind === 'sync' ? s.links.find((item) => item.target === keyOf(m.mode, m.selected))?.common : null
-    m.plan = await planTransfer({
+    const plan = await planTransfer({
       editor: m.editor,
       local: m.doc,
       library: m.library,
@@ -109,6 +137,12 @@ async function preparePlan() {
       common,
       choices: m.choices,
     })
+    if (m.plan && m.plan.job.body.expected?.stamp !== plan.job.body.expected?.stamp) {
+      refreshChoice()
+      throw Error('stale')
+    }
+    await loadChoices(m, plan)
+    m.plan = plan
     m.step = 'review'
   } catch (e) {
     m.error = explain(e)
@@ -258,13 +292,29 @@ const actionName = (m) =>
     : m.kind === 'push' && m.mode === 'hse'
       ? t('Добавить в пустой черновик', 'Add to empty draft')
       : l(m.kind)
-function details(ops, doc) {
+function details(ops, doc, side, m) {
   return html`<ul class="op-list">${ops.map((op) => {
     const i = doc.blocks.findIndex((b) => b.id === op.id)
+    let removed
+    if (op.action === 'remove') {
+      const body = m.plan.job.body
+      const before = side === 'local' ? m.doc?.blocks : body.expected?.blocks
+      const index = before?.findIndex((b) =>
+        side === 'local' ? b.id === op.id : b.remoteId === body.ids[op.id],
+      )
+      const row = before?.[index]
+      if (row)
+        removed =
+          index +
+          1 +
+          '. ' +
+          (row.anchor || row.caption || row.text || row.files?.join(', ') || row.style).slice(0, 85)
+    }
     return html`<li><span>${l(op.action)}</span><span>
-       ${i >= 0 ? i + 1 + '. ' + blockLabel(doc.blocks[i].type) : op.action === 'title' ? op.title : op.id || ''}</span></li>`
+       ${i >= 0 ? i + 1 + '. ' + blockLabel(doc.blocks[i].type) : op.action === 'title' ? op.title : removed || op.id || ''}</span></li>`
   })}</ul>`
 }
+const mediaChanged = (c) => JSON.stringify(c.local?.media || []) !== JSON.stringify(c.remote?.media || [])
 function optionContent(value, m) {
   if (value === null) return t('Удалён', 'Removed')
   if (Array.isArray(value))
@@ -284,8 +334,10 @@ function review(m) {
   const files = plannedUploads(b)
   const uploads = files.map((f) => stats?.assets.find((a) => a.name === f.name && a.copy === f.hash))
   const missing = uploads.some((row) => !row)
+  const progress = progressOf(plan.observed || job)
+  const unresolved = conflicts.some((c) => !c.choice)
   const weight = (field) => bytes(uploads.reduce((sum, row) => sum + (row?.[field] || 0), 0))
-  const ready = plan.ready && !missing && !m.applying
+  const ready = plan.ready && !missing && !m.applying && !m.error
   return html`<div class="transfer-grid">
     <article class="surface-pane fields review">
       <h2>${resumable ? t('Проверка перед продолжением', 'Check before resuming') : t('Проверка переноса', 'Review transfer')}</h2>
@@ -293,8 +345,8 @@ function review(m) {
         resumable
           ? notice(
               t(
-                'Проверены версия и черновик. Ниже только оставшиеся действия.',
-                'The version and draft match. Only remaining actions are listed.',
+                'Версия и черновик сверены. Уже выполнено ' + progress.count + ' из ' + progress.total + '.',
+                'Version and draft checked. Completed ' + progress.count + ' of ' + progress.total + '.',
               ),
             )
           : nothing
@@ -305,8 +357,12 @@ function review(m) {
         ${m.kind === 'pull' ? html`<p>${t('Новая папка', 'New folder')} <code>${s.caps.libraries.find((x) => x.id === m.library)?.path}</code></p>` : nothing}
       </div>
       <div class="metrics">
-        <div><small>${t('Блоки', 'Blocks')}</small><strong>${b.desired.blocks.length}</strong></div>
-        <div><small>${t('Изображения', 'Images')}</small><strong>${b.desired.blocks.reduce((n, x) => n + (x.files?.length || 0), 0)}</strong></div>
+        <div><small>${resumable ? t('Осталось', 'Remaining') : t('Блоки', 'Blocks')}</small><strong>${resumable ? progress.total - progress.count : b.desired.blocks.length}</strong></div>
+        ${
+          m.kind === 'pull'
+            ? html`<div><small>${t('Изображения', 'Images')}</small><strong>${b.desired.blocks.reduce((n, x) => n + (x.files?.length || 0), 0)}</strong></div>`
+            : html`<div><small>${t('Загрузки', 'Uploads')}</small><strong>${files.length}</strong></div>`
+        }
         ${stats && !missing ? html`<div><small>${t('Для отправки', 'To upload')}</small><strong>${weight('bytes')}</strong></div>` : nothing}
       </div>
       ${
@@ -325,13 +381,15 @@ function review(m) {
         <h3>${c.kind === 'block' ? t('Текст или медиа', 'Text or media') : c.kind === 'delete' ? t('Один вариант удалён', 'One version was deleted') : l(c.kind)}</h3>
         <div class="split">${['local', 'remote'].map(
           (source) => html`
-          <button type="button" class="decision ${c.choice === source ? 'selected' : ''}"
+          <button type="button" aria-pressed=${c.choice === source} class="decision ${c.choice === source ? 'selected' : ''}"
             @click=${() =>
               act(async () => {
                 m.choices[c.key] = source
                 await preparePlan()
               })}>
-            <strong>${l(source)} ${c.choice === source ? icon('check') : nothing}</strong><span>${optionContent(c[source], m)}</span>
+            <strong>${l(source)} ${c.choice === source ? icon('check') : nothing}</strong>
+            ${mediaChanged(c) ? (c[source]?.media || []).map((digest, i) => html`<img loading="lazy" src=${m.thumbnails.get(digest)} alt=${c[source].files[i]}>`) : nothing}
+            <span>${optionContent(c[source], m)}</span>
           </button>`,
         )}
         </div></div>`,
@@ -372,21 +430,30 @@ function review(m) {
         ${b.expected ? html`<small class="meta-pair"><code>${last(job.target)}</code><span>${b.expected.writable ? t('Черновик доступен', 'Draft available') : t('Только чтение', 'Read only')}</span></small>` : nothing}
         ${b.skipped.map((item) => notice(t('Пропуск', 'Skipped') + ' · ' + (item.index + 1) + ' · ' + item.style + ' · ' + explain(item.reason), 'warn'))}
       </div>
-      ${[
-        ['local', b.localDone ? [] : b.localOps],
-        ['remote', b.remoteOps.slice(b.cursor)],
-      ].map(([side, ops]) =>
-        ops.length
-          ? html`<div class="surface-pane notes">
-        <h3>${l(side)} (${ops.length})</h3>${details(ops, b.desired)}
+      ${
+        unresolved
+          ? notice(
+              t(
+                'Выберите вариант для каждого расхождения. Затем проверьте список изменений.',
+                'Choose a version for each conflict, then check the list of changes.',
+              ),
+            )
+          : [
+              ['local', b.localDone ? [] : b.localOps],
+              ['remote', b.remoteOps.slice(b.cursor)],
+            ].map(([side, ops]) =>
+              ops.length
+                ? html`<div class="surface-pane notes">
+        <h3>${l(side)} (${ops.length})</h3>${details(ops, b.desired, side, m)}
       </div>`
-          : nothing,
-      )}
+                : nothing,
+            )
+      }
     </aside>
   </div>`
 }
 async function run(m) {
-  if (s.running || !m.plan.ready) return
+  if (s.running || s.busy || !m.plan.ready || m.error) return
   const { job } = m.plan
   s.running = true
   m.applying = true

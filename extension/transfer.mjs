@@ -35,6 +35,45 @@ export function plannedUploads(body) {
     })
   })
 }
+// A retained file ID names the verified bytes from the common version. The
+// author may have since put a different image under that same local filename.
+// Never overwrite those bytes when a conflicting remote block is selected.
+function separateMedia(remote, local, common) {
+  const fold = (name) => name.normalize('NFC').toLowerCase()
+  const used = new Set(local.validation.assets.map((a) => fold(a.name)))
+  const available = new Map(local.validation.assets.filter((a) => !a.error).map((a) => [a.copy, a.name]))
+  const chosen = new Map()
+  for (const [fileId, info] of Object.entries(remote.files)) {
+    const here = local.validation.assets.find((a) => !a.error && a.name === info.name && a.copy === info.hash)
+    if (here) {
+      remote.files[fileId] = { name: here.name, hash: here.copy }
+      continue
+    }
+    let name = available.get(info.hash) || chosen.get(info.hash)
+    if (!name) {
+      name = info.name
+      const suffix = name.slice(name.lastIndexOf('.'))
+      let n = 1
+      while (used.has(fold(name))) {
+        name = 'hse-' + info.hash.slice(0, 16) + '-' + n + suffix
+        n++
+      }
+      used.add(fold(name))
+      chosen.set(info.hash, name)
+    }
+    const entry = { name, hash: info.hash }
+    if (!available.has(info.hash)) {
+      if (info.download || !common.head) entry.download = true
+      else entry.fromVersion = { version: common.head, name: info.name }
+    }
+    remote.files[fileId] = entry
+  }
+  for (const block of remote.doc.blocks) {
+    if (!block.files) continue
+    const row = remote.snapshot.blocks.find((r) => r.remoteId === remote.ids[block.id])
+    block.files = row.attachments.map((id) => remote.files[id].name)
+  }
+}
 export async function planTransfer({ editor, local, library, common, kind, choices = {} }) {
   check(['push', 'pull', 'sync'].includes(kind), 'unknown')
   if (kind !== 'pull') check(local && !local.changed.length, 'dirty')
@@ -85,6 +124,7 @@ export async function planTransfer({ editor, local, library, common, kind, choic
     reason = null
   if (kind === 'sync') {
     check(!remote.skipped.length, 'incomplete')
+    separateMedia({ ...remote, snapshot }, local, common)
     const compared = merge(common.doc, disk, remote.doc, choices)
     ;({ conflicts, ready } = compared)
     body.desired = compared.desired
@@ -170,16 +210,22 @@ async function ensureLocal(job, io) {
   )
   return actual
 }
-async function obtain(editor, stamp, files, desired) {
+export async function fetchAttachment(job, io, stamp, id, info) {
+  const file = info.fromVersion
+    ? await io.asset({ ...job, head: info.fromVersion.version }, info.fromVersion.name)
+    : await io.editor.send({ op: 'media', fileId: id, stamp })
+  const data = from64(file.base64)
+  measure(info.name, data)
+  check((await hash(data)) === info.hash, 'stale')
+  return new Blob([data], { type: file.mime })
+}
+async function obtain(job, io, stamp, files, desired) {
   const result = new Map()
-  const needed = new Set(desired.blocks.flatMap((b) => b.files || []))
+  const needed = new Map(desired.blocks.flatMap((b) => (b.files || []).map((name, i) => [name, b.media[i]])))
   for (const [id, info] of Object.entries(files)) {
-    if (!info.download || !needed.has(info.name) || result.has(info.name)) continue
-    const file = await editor.send({ op: 'media', fileId: id, stamp })
-    const data = from64(file.base64)
-    measure(info.name, data)
-    check((await hash(data)) === info.hash, 'stale')
-    result.set(info.name, new Blob([data], { type: file.mime }))
+    if (!(info.download || info.fromVersion) || needed.get(info.name) !== info.hash || result.has(info.name))
+      continue
+    result.set(info.name, await fetchAttachment(job, io, stamp, id, info))
   }
   return result
 }
@@ -343,7 +389,7 @@ export async function execute(job, io) {
     let committed
     if (b.localOps.length || job.kind === 'pull') {
       if (!b.localDone) {
-        const assets = await obtain(editor, final.stamp, b.files, b.desired)
+        const assets = await obtain(job, io, final.stamp, b.files, b.desired)
         check(snapEqual(await snapshot(), final), 'stale')
         await before({ action: 'local' })
         const saved = await io.saveLocal(

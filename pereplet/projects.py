@@ -304,7 +304,14 @@ class Studio:
                 files["blocks.json"] = as_json(model.with_ids(blocks))
             if assets:
                 for name, data in assets.items():
-                    files[media.ORIGINAL + image_name(name)] = data
+                    original = media.ORIGINAL + image_name(name)
+                    require(
+                        not received or original not in files,
+                        "Для изображения из редактора требуется свободное имя",
+                        "collision",
+                        409,
+                    )
+                    files[original] = data
                 media.register(files, list(assets), received=received)
             if added:
                 media.register(files, added, optimize=False)

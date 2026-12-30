@@ -232,3 +232,35 @@ test('Сводка и запись учитывают те же файлы, пр
   assert.deepEqual(Object.keys(f.data.files), before)
   assert.equal(f.data.rows[0].caption, 'Новая подпись')
 })
+
+test('При конфликте подписи и картинки под прежним именем сохраняются оба файла', async () => {
+  const f = await fixture()
+  const common = await execute(f.initial.job, f.io)
+  const before = structuredClone(common)
+  const original = common.doc.blocks[0].media[0]
+  const current = f.local.validation.assets.find((row) => row.name === 'field.png')
+  current.copy = await hash(Buffer.from('different saved local image'))
+  f.local.head = 'e'.repeat(40)
+  f.data.rows[0].caption = 'Новая подпись в черновике'
+  const args = { editor: f.editor, kind: 'sync', local: f.local, common }
+  const conflicted = await planTransfer(args)
+  assert.equal(conflicted.conflicts.length, 1)
+  const selection = await planTransfer({ ...args, choices: { 'block-b0': 'remote' } })
+  assert.equal(selection.ready, true)
+  const target = selection.job.body.desired.blocks[0]
+  assert.notEqual(target.files[0], 'field.png')
+  assert.equal(target.media[0], original)
+  const asset = f.io.asset
+  f.io.asset = async (job, name) => {
+    assert.equal(job.head, common.head)
+    assert.equal(name, 'field.png')
+    return asset(job, name)
+  }
+  const done = await execute(selection.job, f.io)
+  assert.deepEqual(common, before)
+  assert.equal(f.local.validation.assets.length, 5)
+  assert.equal(f.local.validation.assets.find((a) => a.name === 'field.png').copy, current.copy)
+  assert.equal(done.doc.blocks[0].media[0], original)
+  assert.equal(f.local.blocks[0].caption, 'Новая подпись в черновике')
+  assert.equal((await planTransfer({ ...args, local: f.local, common: done })).reason, 'same')
+})

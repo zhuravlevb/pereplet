@@ -236,6 +236,27 @@ def lifecycle(page, service, btn, shot):
         expect(page.locator(".version")).to_have_count(1, timeout=20000)
         btn("Библиотека").click()
     expect(card(renamed)).to_have_count(4, timeout=22000)
+    with tempfile.TemporaryDirectory() as work:
+        folder = Path(work) / "Версия без Git"
+        with zipfile.ZipFile(plain) as current:
+            current.extractall(folder)
+        for source in [folder, service.library("study").folder(pid)]:
+            btn("Импорт").click()
+            with page.expect_file_chooser() as picker:
+                btn("Папка Pereplet").click()
+            picker.value.set_files(str(source))
+            modal.get_by_text("Браузер может скрыть папку", exact=False).wait_for()
+            paths = picker.value.element.evaluate("el => Array.from(el.files, f=>f.webkitRelativePath)")
+            has_git = any("/.git/" in name for name in paths)
+            assert source != folder or not has_git
+            modal.get_by_role("combobox", name="Куда сохранить").select_option("works")
+            confirm("Импорт")
+            expect(page.locator(".doc-label h1")).to_have_text(renamed)
+            btn("Версии").click()
+            expect(page.locator(".version")).to_have_count(5 if has_git else 1, timeout=20000)
+            print("checked directory import, .git received:", has_git, flush=True)
+            btn("Библиотека").click()
+    expect(card(renamed)).to_have_count(6, timeout=22000)
     assert len(service.versions("study", pid)) == 5
     print(
         "checked duplicate / rename / trash / restore / reorder / add / revert / ZIP / import", flush=True
@@ -328,7 +349,24 @@ def test_ui(page, service, settings):
         shot("16-empty-library")
         folders.select_option("works")
         page.get_by_role("combobox", name="Сортировка").select_option("name")
-        page.reload()
+        original_list = service.projects
+        gate = threading.Event()
+
+        def delayed_list(*args, **kwargs):
+            gate.wait(timeout=20)
+            return original_list(*args, **kwargs)
+
+        service.projects = delayed_list
+        try:
+            page.reload()
+            page.locator("main.loading").wait_for()
+            shot("29-loading")
+            size(375, 812)
+            shot("30-loading-narrow")
+            size(1440, 920)
+        finally:
+            gate.set()
+            service.projects = original_list
         page.locator(".card img").first.wait_for()
         expect(folders).to_have_value("works")
         sort = page.get_by_role("combobox", name="Сортировка")
@@ -427,6 +465,16 @@ def test_ui(page, service, settings):
         page.locator("pereplet-preview").wait_for()
         btn("Изменить · 1").click()
         page.locator("textarea[name=caption]").fill("Подпись из библиотеки")
+        # Replace an image with different bytes under the exact same filename.
+        original_image = page.locator(".image-input img").get_attribute("src")
+        page.locator(".image-input input").set_input_files(
+            {
+                "name": "field.png",
+                "mimeType": "image/png",
+                "buffer": (ROOT / "examples/print.png").read_bytes(),
+            }
+        )
+        assert page.locator(".image-input img").get_attribute("src") != original_image
         btn("Сохранить версию").click()
         expect(page.locator("pereplet-preview figcaption").first).to_have_text(
             "Подпись из библиотеки", timeout=18000
@@ -434,6 +482,13 @@ def test_ui(page, service, settings):
         btn("Перенос").click()
         btn("Проверить перед переносом").click()
         expect(page.locator(".conflict .decision")).to_have_count(2)
+        expect(page.locator(".conflict .decision img")).to_have_count(2)
+        page.locator(".conflict .decision img").evaluate_all(
+            "(items)=>Promise.all(items.map(img=>img.decode()))"
+        )
+        assert page.locator(".decision img").first.get_attribute("src") != page.locator(
+            ".decision img"
+        ).last.get_attribute("src")
         expect(btn("Применить изменения")).to_be_disabled()
         shot("28-conflict")
         page.locator(".conflict .decision").filter(has_text="Подпись из модели").click()
@@ -444,6 +499,18 @@ def test_ui(page, service, settings):
         expect(page.locator("pereplet-preview figcaption").first).to_have_text(
             "Подпись из модели", timeout=18000
         )
+        matched = next(item for item in service.journal.jobs() if item["kind"] == "sync")
+        current = service.get(matched["library"], matched["project"])
+        restored_name = current["blocks"][0]["files"][0]
+        assert restored_name != "field.png"
+        location = service.library(matched["library"]).folder(matched["project"])
+        assert (location / "assets/originals/field.png").read_bytes() == (
+            ROOT / "examples/print.png"
+        ).read_bytes()
+        previous = service.get(matched["library"], matched["project"], held[0]["head"])
+        assert next(
+            a["source"] for a in current["validation"]["assets"] if a["name"] == restored_name
+        ) == next(a["copy"] for a in previous["validation"]["assets"] if a["name"] == "field.png")
         btn("Перенос").click()
         btn("Проверить перед переносом").click()
         page.get_by_text("Версии совпадают. Записывать нечего.").wait_for()

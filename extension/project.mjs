@@ -140,6 +140,15 @@ function editBlock(i, add = false) {
   let type = b.type || 'text'
   const names = b.files?.slice() || []
   const inputs = new Map()
+  const selectedImages = new Map()
+  document.getElementById('modal').addEventListener(
+    'close',
+    () => {
+      for (const url of selectedImages.values()) URL.revokeObjectURL(url)
+      selectedImages.clear()
+    },
+    { once: true },
+  )
   const textTypes = ['text', 'heading']
   const all = ['text', 'heading', 'image', 'pair', 'slider']
   const isMedia = () => !textTypes.includes(type)
@@ -178,12 +187,17 @@ function editBlock(i, add = false) {
           ? html`<div class="stack">${names.map(
               (name, j) => html`
         <label class="image-input">
-          ${s.images.has(name) ? html`<img src=${s.images.get(name)} alt="">` : icon('image')}
-          <span>${name}</span>${icon('replace')}
+          ${selectedImages.has(j) || (!inputs.has(j) && s.images.has(name)) ? html`<img src=${selectedImages.get(j) || s.images.get(name)} alt="">` : icon('image')}
+          <span>${name}</span>${icon(inputs.has(j) ? 'check' : 'replace')}
           <input type="file" aria-label=${t('Заменить ', 'Replace ') + name} accept=".png,.jpg,.jpeg,.gif"
             @change=${(e) => {
               const file = e.target.files[0]
               if (file) {
+                if (selectedImages.has(j)) URL.revokeObjectURL(selectedImages.get(j))
+                selectedImages.delete(j)
+                if (['image/png', 'image/jpeg', 'image/gif'].includes(file.type)) {
+                  selectedImages.set(j, URL.createObjectURL(file))
+                }
                 inputs.set(j, file)
                 names[j] = file.name.normalize('NFC')
                 draw()

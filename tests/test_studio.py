@@ -272,3 +272,21 @@ def test_repetitive_notes_are_portable(studio, created):
     data = studio.export(*lib, saved["revision"])
     opened = studio.load_archive("two", data)
     assert (Path(opened["path"]) / "sources/note.txt").read_bytes() == note.read_bytes()
+
+
+def test_editor_copy_cannot_replace_an_original(studio):
+    demo = studio.demo("one")
+    lib = ("one", demo["project_id"])
+    path = Path(demo["path"]) / "assets/originals"
+    before = (path / "field.png").read_bytes()
+    with pytest.raises(Problem) as failure:
+        studio.update(
+            *lib,
+            demo["revision"],
+            message="Сверка",
+            assets={"field.png": (path / "print.png").read_bytes()},
+            received=True,
+        )
+    assert failure.value.code == "collision"
+    assert (path / "field.png").read_bytes() == before
+    assert studio.get(*lib)["revision"] == demo["revision"]
