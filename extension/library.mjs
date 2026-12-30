@@ -543,7 +543,7 @@ export function libraryView() {
               nav.render()
             })
           : !s.trash && hasFolder
-            ? btn('book-open', t('Добавить пример «Поле»', 'Add the sample'), () =>
+            ? btn('book-open', t('Добавить «Поле» в библиотеку', 'Add the sample'), () =>
                 act(async () => {
                   await api.demo(chooseLibrary())
                   await library()

@@ -395,22 +395,60 @@ def test_ui(page, service, settings):
         expect(page.locator(".file-summary li")).to_have_count(6)
         btn("Создать черновик").click()
         page.locator("progress[value]:not([value='0'])").wait_for(timeout=45000)
+        btn("Приостановить").click()
+        page.get_by_text("Перенос на паузе.", exact=False).wait_for()
+        held = service.journal.jobs()
+        assert len(held) == 1 and held[0]["state"] == "paused"
+        detail = service.journal.jobs(held[0]["id"])
+        assert 1 <= detail["body"]["confirmed"] < 6
+        # Simulate closing the extension: only the persistent journal and model survive.
+        page.reload()
+        page.locator(".card img").first.wait_for()
+        btn("Журнал").click()
+        page.locator(".log").first.click()
+        btn("Проверить и продолжить").click()
+        expect(btn("Продолжить")).to_be_enabled(timeout=22000)
+        assert 0 < page.locator(".file-summary li").count() < 6
+        shot("27-resume")
+        btn("Продолжить").click()
+        btn("Приостановить").wait_for()
         shot("12-progress")
         btn("Открыть в Pereplet").wait_for(timeout=90000)
+        resumed = service.journal.jobs(held[0]["id"])
+        assert resumed["state"] == "done" and resumed["body"]["confirmed"] == 6
+        assert sum(e["phase"] == "created" for e in resumed["events"]) == 1
+        assert sum(e["phase"] == "uploaded" for e in resumed["events"]) == 6
+        assert sum(e["phase"] == "resume" for e in resumed["events"]) == 1
         shot("13-complete")
         btn("Изменить в модели").click()
         page.locator("dialog textarea").fill("Подпись из модели")
         btn("Сохранить в модели").click()
         btn("Открыть в Pereplet").click()
         page.locator("pereplet-preview").wait_for()
+        btn("Изменить · 1").click()
+        page.locator("textarea[name=caption]").fill("Подпись из библиотеки")
+        btn("Сохранить версию").click()
+        expect(page.locator("pereplet-preview figcaption").first).to_have_text(
+            "Подпись из библиотеки", timeout=18000
+        )
         btn("Перенос").click()
         btn("Проверить перед переносом").click()
+        expect(page.locator(".conflict .decision")).to_have_count(2)
+        expect(btn("Применить изменения")).to_be_disabled()
+        shot("28-conflict")
+        page.locator(".conflict .decision").filter(has_text="Подпись из модели").click()
+        expect(btn("Применить изменения")).to_be_enabled()
         btn("Применить изменения").click()
         btn("Открыть в Pereplet").wait_for(timeout=90000)
         btn("Открыть в Pereplet").click()
         expect(page.locator("pereplet-preview figcaption").first).to_have_text(
             "Подпись из модели", timeout=18000
         )
+        btn("Перенос").click()
+        btn("Проверить перед переносом").click()
+        page.get_by_text("Версии совпадают. Записывать нечего.").wait_for()
+        expect(btn("Применить изменения")).to_be_disabled()
+        assert len(service.journal.jobs()) == 2
         btn("Журнал").click()
         page.locator(".log").first.wait_for()
         shot("14-journal")

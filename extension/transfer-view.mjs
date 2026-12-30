@@ -2,7 +2,7 @@ import { api, transport } from './api.mjs'
 import { inEditor } from './editor.mjs'
 import { boundSend } from './binding.mjs'
 import { ModelEditor, ModelStore } from './simulator.mjs'
-import { execute, planTransfer, plannedUploads, progressOf, uid } from './transfer.mjs'
+import { execute, inspectResume, planTransfer, plannedUploads, progressOf, uid } from './transfer.mjs'
 import { nativeBlock, readRemote } from './merge.mjs'
 import { bytes, date, count, blockLabel, explain } from './i18n.mjs'
 import {
@@ -278,7 +278,7 @@ function optionContent(value, m) {
 function review(m) {
   const plan = m.plan
   const { job, conflicts, reason } = plan
-  const b = job.body
+  const b = (plan.observed || job).body
   const stats = m.doc?.validation
   const resumable = m.step === 'resume'
   const files = plannedUploads(b)
@@ -289,6 +289,16 @@ function review(m) {
   return html`<div class="transfer-grid">
     <article class="surface-pane fields review">
       <h2>${resumable ? t('Проверка перед продолжением', 'Check before resuming') : t('Проверка переноса', 'Review transfer')}</h2>
+      ${
+        resumable
+          ? notice(
+              t(
+                'Проверены версия и черновик. Ниже только оставшиеся действия.',
+                'The version and draft match. Only remaining actions are listed.',
+              ),
+            )
+          : nothing
+      }
       <div class="stack">
         <h3>${b.desired.title}</h3>
         ${job.head ? html`<span class="muted">Git <code>${job.head.slice(0, 8)}</code></span>` : nothing}
@@ -363,8 +373,8 @@ function review(m) {
         ${b.skipped.map((item) => notice(t('Пропуск', 'Skipped') + ' · ' + (item.index + 1) + ' · ' + item.style + ' · ' + explain(item.reason), 'warn'))}
       </div>
       ${[
-        ['local', b.localOps],
-        ['remote', b.remoteOps],
+        ['local', b.localDone ? [] : b.localOps],
+        ['remote', b.remoteOps.slice(b.cursor)],
       ].map(([side, ops]) =>
         ops.length
           ? html`<div class="surface-pane notes">
@@ -489,7 +499,7 @@ async function modelEdit(editor) {
     (draw) => html`
     ${notice(modelHint())}
     ${options(
-      result.doc.blocks.map((b, i) => [String(i), i + 1 + ' · ' + blockLabel(b.type)]),
+      result.doc.blocks.map((b, i) => [String(i), i + 1 + '. ' + blockLabel(b.type)]),
       String(index),
       (v) => {
         index = Number(v)
@@ -572,12 +582,13 @@ async function jobDetails(id) {
     pending ? t('Проверить и продолжить', 'Review and resume') : null,
     async () => {
       const editor = getEditor(mode, target)
+      const { doc, observed } = await inspectResume(job, transport(editor))
       s.transfer = {
         ...initial(job.kind, mode),
         editor,
         step: 'resume',
-        plan: { job, ready: true, conflicts: [] },
-        doc: null,
+        plan: { job, observed, ready: true, conflicts: [] },
+        doc,
         selected: target,
         library: job.library,
       }
@@ -601,11 +612,11 @@ export function activityView() {
       </section>
       <aside class="fields">
         <div class="surface-pane notes">
-          <h3>HSE Design</h3>
+          <h2>HSE Design</h2>
           ${s.binding ? btn('folder-down', l('pull'), () => pull('hse'), 'primary') : html`<p>${bindingHint()}</p>`}
         </div>
         <div class="surface-pane notes">
-          <h3>${l('model')}</h3>
+          <h2>${l('model')}</h2>
           <p>${modelHint()}</p>
           ${s.models.map(
             (d) => html`<div class="model-entry">

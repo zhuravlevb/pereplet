@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { hash, onDisk } from '../extension/merge.mjs'
 import { ModelEditor } from '../extension/simulator.mjs'
-import { execute, planTransfer, plannedUploads, uid } from '../extension/transfer.mjs'
+import { execute, inspectResume, planTransfer, plannedUploads, uid } from '../extension/transfer.mjs'
 
 const read = (n) => readFileSync(new URL('../examples/' + n, import.meta.url))
 const example = JSON.parse(read('project.hse.json'))
@@ -164,6 +164,12 @@ test('Потерянный ответ сверяется до продолжен
     await assert.rejects(execute(f.initial.job, f.io), /offline/)
     const interrupted = f.pending
     assert.equal(interrupted.state, 'unknown')
+    const receipts = f.receipts.length
+    const { observed } = await inspectResume(interrupted, f.io)
+    assert.equal(observed.body.pending, null)
+    assert.equal(observed.body.cursor, action === 'append' ? 1 : 0)
+    assert.equal(interrupted.body.pending.op.action, action)
+    assert.equal(f.receipts.length, receipts)
     const result = await execute(interrupted, f.io)
     assert.equal(result.doc.blocks.length, 6)
     assert.equal(f.data.rows.length, 6)
@@ -180,6 +186,7 @@ test('Потерянная загрузка без ID требует ручно�
     return result
   }
   await assert.rejects(execute(f.initial.job, f.io), /offline/)
+  await assert.rejects(inspectResume(f.pending, f.io), /uncertainUpload/)
   await assert.rejects(execute(f.pending, f.io), /uncertainUpload/)
   assert.equal(Object.keys(f.data.files).length, 1)
   assert.equal(f.data.rows.length, 0)
@@ -194,6 +201,18 @@ test('Изменение ревизии до отправки и прерыва�
   await assert.rejects(execute(g.initial.job, g.io), /stopped/)
   const job = g.pending
   assert.equal(job.state, 'paused')
+  const { doc, observed } = await inspectResume(job, g.io)
+  const files = plannedUploads(observed.body)
+  assert.equal(files.length, 5)
+  assert.ok(
+    files.every(({ name, hash }) => doc.validation.assets.some((a) => a.name === name && a.copy === hash)),
+  )
+  assert.equal(observed.body.remoteOps.slice(observed.body.cursor).length, 4)
+  assert.equal(g.data.rows.length, 2)
+  await assert.rejects(
+    inspectResume(job, { ...g.io, local: async () => ({ ...doc, revision: '9'.repeat(64) }) }),
+    /stale/,
+  )
   g.io.stop = () => false
   await execute(job, g.io)
   assert.equal(g.data.rows.length, 6)

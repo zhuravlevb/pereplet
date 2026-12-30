@@ -113,6 +113,11 @@ export function destination(selected, select) {
 }
 const modal = document.getElementById('modal')
 let modalAction = false
+// Release selected files, text and detached form handlers as soon as a
+// dialog closes. A new confirmation can open before the close event fires.
+modal.addEventListener('close', () => {
+  if (!modal.open) render(nothing, modal)
+})
 modal.addEventListener('cancel', (e) => {
   if (modalAction) e.preventDefault()
 })

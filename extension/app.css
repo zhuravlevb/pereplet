@@ -1,7 +1,7 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: Pereplet (pinned) · redesign: polish · posture: restrained · signature: square library tiles, selected version and verified block count */
 /* Hallmark · pre-emit critique: P4 H4 E3 S4 R4 V3 · weakest: E, cramped titles and delayed focus. Size tiles to their content and draw the focus ring immediately. */
 /* Presentation colours and typography live in a separate shadow root. */
-/* Hallmark · waive 39b · .card-body and .welcome-demo · The entire library card opens a presentation with one keyboard stop and a large pointer target. */
+/* Hallmark · waive 39b · .card-body, .welcome-demo and .log · One keyboard stop for each complete presentation tile or two-line journal row. */
 /* Hallmark · answered F4 · The launch help and file opener are transparent text controls. Only the connect button has a mint fill. */
 /* Hallmark · answered F7 · Library tiles deliberately repeat the reference grid. Transfer progress, single-column previews and plain history rows use other layouts. */
 :root {
@@ -73,6 +73,7 @@ h1,h2,h3 {min-width:0;text-wrap:balance;overflow-wrap:break-word;line-height:1.0
 h1 {font-size:64px;letter-spacing:-.06em;font-weight:400}
 h2 {font-size:32px;letter-spacing:-.052em;font-weight:400}
 h3 {font-size:21px;letter-spacing:-.038em;line-height:1.2}
+.journal aside h2 {font-size:21px;letter-spacing:-.038em;line-height:1.2}
 strong {font-weight:500}
 small,.muted,.overline,.fine {font-size:var(--caption);color:var(--sub);letter-spacing:normal}
 small {display:block}
@@ -294,6 +295,8 @@ dialog::backdrop {background:var(--scrim)}
 .changes {display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap)}
 .changes>.split {padding:12px 16px 4px;overflow-wrap:anywhere}
 .change,.changes details {background:var(--surface);padding:20px;border-radius:var(--radius)}
+.changes details:not([open]) .paths {display:none}
+.changes details summary {padding-block:4px}
 .change>.row {gap:12px;margin-bottom:12px;font-size:14px}
 .change .split {gap:16px}
 .change .split>div {min-width:0}

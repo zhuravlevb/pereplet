@@ -168,6 +168,7 @@ async function ensureLocal(job, io) {
       (actual.version || actual.head) === job.head,
     'stale',
   )
+  return actual
 }
 async function obtain(editor, stamp, files, desired) {
   const result = new Map()
@@ -213,15 +214,48 @@ export function progressOf(job) {
   return { count, total }
 }
 
-export async function execute(job, io) {
-  const { editor } = io,
-    b = job.body
+function verifyTarget(job, editor) {
+  const b = job.body
   check(
     job.target === (editor.model ? 'model:' : 'hse:') + editor.id && !['done', 'stopped'].includes(job.state),
     'target',
   )
   check(editor.model || (!b.create && b.remoteOps.every((op) => op.action === 'append')), 'manualEdit')
   legacy(b.desired)
+}
+
+async function reconcile(job, io, current) {
+  const b = job.body
+  const action = b.pending.op.action
+  if (action === 'upload') throw Error('uncertainUpload')
+  if (action === 'local') {
+    checkedLocal(await io.readBack(job), b)
+    b.pending = null
+  } else acceptRemote(b, current)
+  return action
+}
+
+// A reopened extension has no in-memory media manifest. Re-read the pinned
+// version for the review. Reconcile only a copy until the user confirms.
+export async function inspectResume(job, io) {
+  verifyTarget(job, io.editor)
+  const observed = structuredClone(job)
+  const current = await io.editor.send({ op: 'snapshot' })
+  if (observed.body.pending) await reconcile(observed, io, current)
+  check(snapEqual(current, observed.body.expected), 'stale')
+  const doc = await ensureLocal(observed, io)
+  if (observed.body.localDone) {
+    const saved = await io.readBack(observed)
+    check(saved?.revision === observed.body.localDone.revision, 'stale')
+    checkedLocal(saved, observed.body)
+  }
+  return { doc, observed }
+}
+
+export async function execute(job, io) {
+  const { editor } = io,
+    b = job.body
+  verifyTarget(job, editor)
   let started = false
   async function record(phase, extra = {}, state = 'running', common = null) {
     const event = { phase, ...progressOf(job), ...extra }
@@ -246,13 +280,7 @@ export async function execute(job, io) {
     const current = await snapshot()
     // A previous response may have been lost. Only accept an exact observed result.
     if (b.pending) {
-      const action = b.pending.op.action
-      if (action === 'upload') throw Error('uncertainUpload')
-      if (action === 'local') {
-        const doc = await io.readBack(job)
-        checkedLocal(doc, b)
-        b.pending = null
-      } else acceptRemote(b, current)
+      const action = await reconcile(job, io, current)
       await record('reconciled', { action })
     }
     await ensureLocal(job, io)
