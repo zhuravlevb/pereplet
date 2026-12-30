@@ -1,0 +1,272 @@
+"""The local envelope adds stable IDs but projects to the original HSE v1 schema."""
+
+from __future__ import annotations
+
+import difflib
+import json
+import re
+import uuid
+from urllib.parse import urlsplit
+
+from jsonschema import Draft202012Validator
+
+from . import media
+from .paths import (
+    ATTRIBUTES,
+    MIB,
+    ROOT,
+    Problem,
+    as_json,
+    digest,
+    from_json,
+    image_name,
+    require,
+)
+
+SCHEMA = json.loads((ROOT / "skills/pereplet/references/project.schema.json").read_text())
+BLOCKS = {
+    p["properties"]["type"]["const"]
+    + ("_html" if "format" in p["properties"] else ""): Draft202012Validator(p)
+    for p in SCHEMA["properties"]["blocks"]["items"]["oneOf"]
+}
+FIELD_LIMITS = {"title": 150, "anchor": 60, "caption": 200}
+TAG = re.compile(r"(</?(?:h3|b|strong|em|i)>|<br>)")
+BLOCK_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,89}")
+
+
+def fresh_id():
+    return uuid.uuid4().hex[:16]
+
+
+def plain(text, limit, field: str, rich=False):
+    require(isinstance(text, str) and text.strip(), f"{field} · заполните поле", "empty")
+    require(len(text.encode("utf-16-le")) // 2 <= limit, f"{field} · до {limit} знаков", "length")
+    require(
+        not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", text) and (rich or not re.search("[<>]", text)),
+        f"{field} · недопустимые символы",
+        "text",
+    )
+    return text
+
+
+def markup(text: str):
+    visible, stack = "", []
+    message = "Проверьте парные h3, b, strong, i, em и переносы br без атрибутов"
+    for i, part in enumerate(TAG.split(text)):
+        if not i % 2:
+            require(not re.search(r"[<>]|&(?:#|[A-Za-z][A-Za-z0-9]*;)", part), message)
+            visible += part
+        elif part == "<br>":
+            visible += "\n"
+        elif part.startswith("</"):
+            require(stack, message)
+            tag, start = stack.pop()
+            require(tag == part[2:-1] and visible[start:].strip(), message)
+            if tag == "h3":
+                visible += "\n"
+        else:
+            tag = part[1:-1]
+            require((tag != "h3" or not stack) and tag not in [t for t, _ in stack], message)
+            stack.append((tag, len(visible)))
+    require(not stack and visible.strip(), message)
+
+
+def validate_block(block: dict, anchors: set):
+    kind = block.get("type")
+    require(
+        isinstance(kind, str) and kind in ("heading", "text", "slider", "pair", "image"),
+        "Неподдерживаемый тип блока",
+        "unsupported",
+    )
+    rich = block.get("format") == "html"
+    if kind in ("heading", "text"):
+        plain(block.get("text"), 800 if kind == "heading" else 2400, "Текст", rich)
+        if rich:
+            markup(block["text"])
+    else:
+        files = block.get("files")
+        require(
+            isinstance(files, list) and all(isinstance(n, str) for n in files), "Нужны имена изображений"
+        )
+        for name in files:
+            require(name == image_name(name), "Имя файла должно быть в NFC")
+    for field in ("anchor", "caption"):
+        if field in block:
+            plain(block[field], FIELD_LIMITS[field], "Пункт меню" if field == "anchor" else "Подпись")
+    validator = BLOCKS.get(kind + ("_html" if rich else ""))
+    require(
+        validator and validator.is_valid(block), "Проверьте поля и число вложений по схеме HSE v1", "schema"
+    )
+    if "anchor" in block:
+        key = " ".join(block["anchor"].lower().split())
+        require(key not in anchors, "Пункт меню повторяется", "anchor")
+        anchors.add(key)
+
+
+def with_ids(blocks: list):
+    require(isinstance(blocks, list) and all(isinstance(b, dict) for b in blocks), "Нужен список блоков")
+    return [{**b, "id": b["id"] if "id" in b else fresh_id()} for b in blocks]
+
+
+def parse(files: dict[str, bytes]):
+    require(
+        "project.json" in files and "blocks.json" in files,
+        "Нет project.json или blocks.json",
+        "missing_json",
+    )
+    meta = from_json(files["project.json"], "project.json")
+    blocks = from_json(files["blocks.json"], "blocks.json")
+    require(
+        isinstance(meta, dict)
+        and meta.get("version") == 1
+        and set(meta) <= {"version", "title", "cover", "references"},
+        "Проверьте поля project.json",
+    )
+    require(isinstance(meta.get("title"), str), "Нужно название")
+    if "cover" in meta:
+        image_name(meta["cover"])
+    refs = meta.get("references", [])
+    require(isinstance(refs, list) and len(refs) <= 100, "Нужен список предоставленных источников")
+    for ref in refs:
+        require(isinstance(ref, str) and 0 < len(ref) < 2048, "Проверьте источник")
+        try:
+            u = urlsplit(ref)
+            require(
+                u.scheme in {"http", "https"} and u.hostname and not u.username and not u.password,
+                "Укажите адрес http(s) без данных входа",
+            )
+        except ValueError:
+            raise Problem("Проверьте адрес источника") from None
+    require(isinstance(blocks, list) and all(isinstance(b, dict) for b in blocks), "Проверьте blocks.json")
+    seen = set()
+    for block in blocks:
+        bid = block.get("id")
+        require(
+            isinstance(bid, str) and BLOCK_ID.fullmatch(bid) and bid not in seen,
+            "Каждому блоку нужен уникальный id",
+        )
+        seen.add(bid)
+    return meta, blocks
+
+
+def materialize(title: str, blocks: list, references=None, cover=None):
+    meta = {"version": 1, "title": title}
+    if references:
+        meta["references"] = references
+    if cover:
+        meta["cover"] = cover
+    return {
+        "project.json": as_json(meta),
+        "blocks.json": as_json(with_ids(blocks)),
+        ".gitattributes": ATTRIBUTES,
+    }
+
+
+def legacy(files: dict[str, bytes]):
+    meta, blocks = parse(files)
+    return dict(
+        title=meta["title"], version=1, blocks=[{k: v for k, v in b.items() if k != "id"} for b in blocks]
+    )
+
+
+def validate(files: dict[str, bytes], *, include_unused=False):
+    meta, blocks = parse(files)
+    issues, anchors, refs = [], set(), {}
+    try:
+        plain(meta["title"], 150, "Название")
+        require(0 < len(blocks) <= 100, "Для переноса нужно от 1 до 100 блоков", "count")
+        require(len(as_json(legacy(files))) <= MIB, "JSON проекта больше 1 МиБ")
+    except Problem as ex:
+        issues.append(dict(message=str(ex), code=ex.code))
+    for i, b in enumerate(blocks):
+        try:
+            validate_block({k: v for k, v in b.items() if k != "id"}, anchors)
+            for name in b.get("files", []):
+                refs.setdefault(name, []).append(i)
+        except Problem as ex:
+            issues.append(dict(block=i, message=str(ex), code=ex.code))
+    names = list(refs)
+    if include_unused:
+        names += sorted(n[len(media.ORIGINAL) :] for n in files if n.startswith(media.ORIGINAL))
+    assets = media.describe(files, names)
+    total = source_total = 0
+    for item in assets:
+        positions = refs.get(item["name"], [])
+        item["uses"] = len(positions)
+        if "error" in item:
+            issues.extend(
+                dict(block=i, message=item["error"], code=item["code"]) for i in sorted(set(positions))
+            )
+        total += item["bytes"] * len(positions)
+        source_total += item["original_bytes"] * len(positions)
+    return dict(
+        valid=not issues,
+        issues=issues,
+        assets=assets,
+        bytes=total,
+        original_bytes=source_total,
+        uploads=sum(map(len, refs.values())),
+        blocks=len(blocks),
+        visual_checked=False,
+    )
+
+
+def enforce(files: dict[str, bytes], *, blank=False, allow_unoptimized=False):
+    result = validate(files)
+    for issue in result["issues"]:
+        if blank and not result["blocks"] and issue["code"] == "count":
+            continue
+        if allow_unoptimized and issue["code"] in ("missing_media", "stale_media"):
+            continue
+        prefix = f"Блок {issue['block'] + 1} · " if "block" in issue else ""
+        raise Problem(prefix + issue["message"], issue["code"])
+    return result
+
+
+def compare(left: dict[str, bytes], right: dict[str, bytes]):
+    a, ab = parse(left)
+    b, bb = parse(right)
+    old = {x["id"]: x for x in ab}
+    new = {x["id"]: x for x in bb}
+    before, after = list(old), list(new)
+    matcher = difflib.SequenceMatcher(a=before, b=after, autojunk=False)
+    stable = {before[i] for start, _, n in matcher.get_matching_blocks() for i in range(start, start + n)}
+
+    def file_ids(files, block):
+        return [
+            (name, digest(files.get(media.ORIGINAL + name, b"")), digest(files.get(media.COPY + name, b"")))
+            for name in block.get("files", [])
+        ]
+
+    changes = []
+    for bid in after + [i for i in before if i not in new]:
+        x, y = old.get(bid), new.get(bid)
+        flags = []
+        if not x:
+            flags.append("added")
+        elif not y:
+            flags.append("removed")
+        else:
+            if x != y:
+                flags.append("edited")
+            if bid not in stable:
+                flags.append("moved")
+            if file_ids(left, x) != file_ids(right, y):
+                flags.append("media")
+        if flags:
+            changes.append(
+                dict(
+                    id=bid,
+                    flags=flags,
+                    before=x,
+                    after=y,
+                    old_index=before.index(bid) if x else None,
+                    new_index=after.index(bid) if y else None,
+                )
+            )
+    return dict(
+        before=a["title"],
+        after=b["title"],
+        changes=changes,
+        paths=sorted(k for k in left.keys() | right.keys() if left.get(k) != right.get(k)),
+    )
