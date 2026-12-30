@@ -25,6 +25,7 @@ import {
   t,
   act,
   toast,
+  clipboard,
   dialog,
   options,
   notice,
@@ -160,11 +161,52 @@ function switchMode(mode) {
   refreshChoice()
   nav.render()
 }
+function chooseTab(m) {
+  const title = m.doc?.meta.title
+  const push = m.kind === 'push'
+  dialog(
+    push
+      ? t('Выберите пустой черновик', 'Choose an empty draft')
+      : t('Выберите проект на HSE Design', 'Choose a project on HSE Design'),
+    html`
+       ${
+         push
+           ? html`<p>${t('Войдите на hsedesign.ru и создайте пустой черновик с этим названием.', 'Sign in at hsedesign.ru and create an empty draft with this title.')}</p>
+         <strong class="draft-title">${title}</strong>
+         <p>${t('Откройте черновик и нажмите на значок Pereplet в панели браузера. Затем вернитесь к переносу.', 'Open the draft and click Pereplet in the browser toolbar. Then return here to review the transfer.')}</p>`
+           : html`<p>${bindingHint()}</p>`
+       }
+      `,
+    push ? t('Скопировать название', 'Copy title') : l('ok'),
+    () => (push ? clipboard(title) : undefined),
+  )
+}
 function selection(m) {
   const linked = s.links.filter((link) => link.target.startsWith(m.mode + ':') && !link.common.partial)
   const model = m.mode === 'model'
   const canStart =
-    m.selected && (m.kind === 'pull' ? m.library : m.doc.validation.valid && !m.doc.changed.length)
+    (!model || m.selected) &&
+    (m.kind === 'pull' ? m.library : m.doc.validation.valid && !m.doc.changed.length)
+  const review =
+    m.kind === 'pull'
+      ? t('Проверить перед сохранением', 'Review before saving')
+      : m.kind === 'sync'
+        ? l('sync')
+        : model
+          ? t('Перенести в локальную модель', 'Transfer to local model')
+          : t('Перенести в HSE Design', 'Transfer to HSE Design')
+  const hint =
+    !model && !m.selected
+      ? m.kind === 'push'
+        ? t(
+            'Понадобится пустой черновик. Покажем, как его выбрать.',
+            'You’ll need an empty draft. See how to select one.',
+          )
+        : bindingHint()
+      : t(
+          'Вы увидите список изменений. Pereplet дождётся вашего подтверждения.',
+          'Review the changes before you confirm the transfer.',
+        )
   return html`<div class="transfer-grid">
     <article class="transfer-main surface-pane">
       <div>
@@ -242,8 +284,9 @@ function selection(m) {
         }
       </div>
       ${m.error ? notice(m.error, 'warn') : nothing}
-      <div class="row wrap">
-        ${btn('scan', t('Проверить перед переносом', 'Check before transfer'), () => act(preparePlan), 'primary', !canStart)}
+      <div class="stack send-actions">
+        ${canStart ? html`<small>${hint}</small>` : nothing}
+        ${btn(m.kind === 'pull' ? 'folder-down' : m.kind === 'sync' ? 'git-compare' : 'arrow-left-right', review, () => (!model && !m.selected ? chooseTab(m) : act(preparePlan)), 'primary transfer-now', !canStart)}
         ${m.kind === 'pull' ? btn('arrow-left', l('library'), nav.home, 'quiet') : nothing}
       </div>
     </article>
@@ -258,8 +301,8 @@ function selection(m) {
             m.kind === 'push'
               ? notice(
                   t(
-                    'Автосоздание на сайте не подтверждено. Вручную создайте пустой черновик с таким же названием. Откройте его и нажмите значок Pereplet.',
-                    'Automatic creation is unverified. Create a blank draft with the same title, open it and click Pereplet.',
+                    'Название черновика должно совпадать с названием презентации. Если в нём уже есть блоки, выберите другой.',
+                    'The draft title must match the presentation title. If the draft already has blocks, choose a different one.',
                   ),
                 )
               : nothing
@@ -289,8 +332,10 @@ function selection(m) {
 const actionName = (m) =>
   m.kind === 'sync'
     ? t('Применить изменения', 'Apply changes')
-    : m.kind === 'push' && m.mode === 'hse'
-      ? t('Добавить в пустой черновик', 'Add to empty draft')
+    : m.kind === 'push'
+      ? m.mode === 'hse'
+        ? t('Перенести в черновик HSE Design', 'Transfer to HSE Design draft')
+        : t('Перенести в новый черновик', 'Transfer to a new draft')
       : l(m.kind)
 function details(ops, doc, side, m) {
   return html`<ul class="op-list">${ops.map((op) => {
@@ -388,7 +433,7 @@ function review(m) {
                 await preparePlan()
               })}>
             <strong>${l(source)} ${c.choice === source ? icon('check') : nothing}</strong>
-            ${mediaChanged(c) ? (c[source]?.media || []).map((digest, i) => html`<img loading="lazy" src=${m.thumbnails.get(digest)} alt=${c[source].files[i]}>`) : nothing}
+            ${mediaChanged(c) ? (c[source]?.media || []).map((digest, i) => html`<img src=${m.thumbnails.get(digest)} alt=${c[source].files[i]}>`) : nothing}
             <span>${optionContent(c[source], m)}</span>
           </button>`,
         )}
@@ -396,7 +441,7 @@ function review(m) {
       )}
       ${reason ? notice(explain(reason), reason === 'same' ? '' : 'warn') : nothing}
       ${m.error ? notice(m.error, 'warn') : nothing}
-      <div class="row wrap">
+      <div class="row wrap send-actions">
         ${
           resumable
             ? btn('arrow-left', l('journal'), journal, 'quiet')
@@ -411,7 +456,7 @@ function review(m) {
           (e) => {
             if (e.isTrusted) void run(m)
           },
-          'primary',
+          'primary transfer-now',
           !ready,
         )}
       </div>

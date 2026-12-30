@@ -292,6 +292,12 @@ dialog::backdrop {background:var(--scrim)}
 .line:focus-within .line-buttons * {outline-offset:-2px}
 .selected button:focus-visible {outline-color:var(--on-accent)}
 .outline>button {font-size:14px}
+button.transfer-now {min-height:52px;font-weight:500;font-size:17px;gap:12px;padding:12px 20px}
+.structure .transfer-now,.canvas>.transfer-now,.transfer-main .transfer-now {width:100%;justify-content:center;text-align:center}
+.canvas>.transfer-now {margin-bottom:var(--gap)}
+.transfer-main .send-actions {max-width:540px;gap:12px}
+.send-actions small {line-height:1.45}
+.draft-title {font-size:20px;line-height:1.22;overflow-wrap:anywhere}
 .validation {border-top:1px solid var(--line);margin-top:8px;padding:12px 8px 4px;font-size:14px;--icon:17px}
 .validation>.row {justify-content:space-between}
 .validation svg {color:var(--green)}
@@ -421,6 +427,9 @@ progress.full::-webkit-progress-value {border-radius:9px}
   .project-heading {padding-block:20px}
   .viewbar {top:2px}
   .transfer-main {min-height:340px}
+  .transfer-main .send-actions {max-width:none}
+  .review .transfer-now {width:100%;order:-1}
+  .review .send-actions {flex-direction:column;align-items:stretch}
 }
 @media(max-width:600px) {
   :root {--gutter:16px;--pad:16px;--gap:8px;--radius:10px;--control:7px;--bar:56px;--caption:12px}

@@ -340,9 +340,15 @@ function outline() {
         ? nothing
         : html`
       ${btn('plus', t('Добавить блок', 'Add block'), () => editBlock(blocks.length, true), 'flat', blocks.length >= 100)}
-      ${validation()}`
+      ${validation()}
+      ${transferButton()}`
     }
   </aside>`
+}
+function transferButton() {
+  const doc = s.doc
+  const go = () => act(() => (doc.changed.length ? saveChanges(doc) : changePage('transfer')))
+  return btn('arrow-left-right', t('Перенести', 'Transfer'), go, 'primary transfer-now', !doc.blocks.length)
 }
 function zoomControls() {
   return html`<div class="row zoom">
@@ -572,6 +578,7 @@ export function projectView() {
             ${zoomControls()}
             ${!s.offline ? ib('folder-open', l('folder'), () => nav.path(doc)) : html`<span></span>`}
           </div>
+          ${!s.outline && !s.offline ? transferButton() : nothing}
           ${viewSheet(doc, !s.offline)}
         </div>
       </section>`
