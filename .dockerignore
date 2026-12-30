@@ -12,7 +12,11 @@
 !package*.json
 !requirements*.txt
 !browser/
-!browser/**/*
+!browser/*
+!browser/runtime/package*.json
+!prebuilt/
+!prebuilt/**/*
+**/node_modules/
 **/__pycache__/
 **/.env*
 **/*.key

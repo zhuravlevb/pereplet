@@ -1,0 +1,50 @@
+name: pereplet
+services:
+  app:
+    image: pereplet-local:0.1.0
+    build:
+      context: .
+      target: app
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:8765:8765"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      PEREPLET_DEMO: "${PEREPLET_DEMO:-1}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import http.client; c=http.client.HTTPConnection('127.0.0.1',8765,timeout=3); c.request('GET','/healthz'); assert c.getresponse().status==200"]
+      start_period: 12s
+      interval: 3s
+      timeout: 5s
+      retries: 22
+
+  browser:
+    profiles: [browser]
+    image: pereplet-browser:0.1.0
+    build:
+      context: .
+      target: browser
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev
+    shm_size: 512mb
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/node", "-e", "process.exit(require('fs').existsSync('/tmp/worker.ready')?0:1)"]
+      start_period: 12s
+      interval: 5s
+      timeout: 8s
+      retries: 22

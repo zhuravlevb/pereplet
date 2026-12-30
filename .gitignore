@@ -15,3 +15,5 @@ __pycache__/
 dist/
 build/
 test-results/
+prebuilt/
+images/
