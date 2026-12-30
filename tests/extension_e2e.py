@@ -89,6 +89,33 @@ def inspection_copy(page, name, key):
     (folder / (name + ".html")).write_text(doc, encoding="utf-8")
 
 
+def check_opening(page):
+    opening = page.locator("pereplet-preview .opening")
+    expect(opening.locator("button, [role=button], a")).to_have_count(0)
+    expect(opening.locator("h1")).to_have_text("Навигация для книжной ярмарки «Поле»")
+    expect(opening.locator("img")).to_be_visible()
+    layout = opening.evaluate(
+        """async (el) => {
+            const cover = el.querySelector('img')
+            const first = el.nextElementSibling.querySelector('.image img')
+            await Promise.all([document.fonts.ready, cover.decode(), first.decode()])
+            const [a, b, t] = [cover, first, el.querySelector('h1')].map(e => e.getBoundingClientRect())
+            return {
+                width: b.width, left: a.left - b.left, top: a.top - t.top, ratio: a.width / b.width,
+                portrait: a.width / a.height, gap: (b.top - a.bottom) / b.width,
+                gutter: (t.left - a.right) / b.width, pixels: [cover.naturalWidth, cover.naturalHeight],
+            }
+        }"""
+    )
+    assert layout["pixels"] == [1140, 1600]
+    assert abs(layout["left"]) < 1 and abs(layout["top"]) < 1
+    assert abs(layout["portrait"] - 1140 / 1600) < 0.001
+    assert abs(layout["ratio"] - 815 / 1676) < 0.001
+    assert abs(layout["gap"] - 90 / 1676) < 0.001
+    assert abs(layout["gutter"] - 45 / 1676) < 0.001
+    print("Presentation opening", layout, flush=True)
+
+
 async def agent(key):
     async with httpx.AsyncClient(
         headers={"Authorization": "Bearer " + key}, trust_env=False, timeout=40
@@ -306,6 +333,7 @@ def test_ui(page, service, settings):
         shot("01-connect")
         page.locator(".welcome-demo").click()
         expect(page.locator("pereplet-preview section")).to_have_count(6)
+        check_opening(page)
         btn("Библиотека").click()
         page.locator("input[name=key]").fill("not-the-key")
         btn("Подключить").click()
@@ -404,6 +432,7 @@ def test_ui(page, service, settings):
         expect(page.locator("html")).to_have_attribute("lang", "en")
         page.locator(".card-body").filter(has_text="книжной ярмарки").first.click()
         page.locator("pereplet-preview section").first.wait_for()
+        check_opening(page)
         shot("07-preview-en")
         size(1440, 920)
         btn("Settings").click()
@@ -427,6 +456,7 @@ def test_ui(page, service, settings):
             fonts = cdp.send("CSS.getPlatformFontsForNode", {"nodeId": nid})["fonts"]
             print("Presentation fonts", selector, fonts, flush=True)
             assert any(row["isCustomFont"] and "Inter" in row["familyName"] for row in fonts)
+        check_opening(page)
         shot("08-preview")
         btn("Тёмная").click()
         page.mouse.move(0, 0)

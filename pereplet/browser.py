@@ -49,6 +49,8 @@ class Browser:
                     for a in report["assets"]
                 }
                 plan = model.legacy(snap.files)
+                plan["cover"] = report["cover"]["name"] if report["cover"] else None
+                plan["background"] = report["background"]
             res = json.loads(self.runner.call("review", width=width, plan=plan, images=images))
             sheet = res.pop("sheet")
             return [

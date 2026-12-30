@@ -222,9 +222,12 @@ class Studio:
         example = ROOT / "examples"
         plan = json.loads((example / "project.hse.json").read_text())
         assets = {x.name: x.read_bytes() for x in example.glob("*.png")}
+        cover = "pole-cover.jpg"
+        assets[cover] = (example / cover).read_bytes()
         return self.create(
             lid,
             plan["title"],
+            cover=cover,
             blocks=plan["blocks"],
             assets=assets,
             pid=pid,

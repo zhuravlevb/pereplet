@@ -34,6 +34,16 @@ function picture(name, images, missing) {
   im.onerror = () => im.replaceWith(node('div', missing + ' · ' + name, 'missing'))
   return im
 }
+function setPaper(paper, color) {
+  if (!/^#[\da-f]{6}$/i.test(color)) return
+  const dark = foreground(color) === '#fff'
+  const ink = dark ? '#fff' : '#000'
+  paper.style.setProperty('--work-paper', color)
+  paper.style.setProperty('--work-ink', ink)
+  paper.style.setProperty('--work-caption', ink)
+  paper.style.setProperty('--work-outline', ink)
+  paper.style.setProperty('--work-focus', ink)
+}
 function arrow(title, shape, onClick) {
   const button = node('button')
   button.type = 'button'
@@ -80,8 +90,15 @@ class Presentation extends HTMLElement {
       return
     this.last = options
     const paper = node('article', undefined, compact ? 'compact' : '')
+    setPaper(paper, doc.background)
     const pic = (name) => picture(name, images, missing)
-    if (!compact && doc.title) paper.append(node('h1', doc.title))
+    if (!compact && doc.title) {
+      const opening = node('header', undefined, 'opening')
+      const cover = doc.cover ? pic(doc.cover) : node('div', en ? 'No cover' : 'Без обложки', 'blank-cover')
+      if (cover.tagName === 'IMG') cover.alt = (en ? 'Cover for ' : 'Обложка «') + doc.title + (en ? '' : '»')
+      opening.append(cover, node('h1', doc.title))
+      paper.append(opening)
+    }
     doc.blocks.forEach((b, i) => {
       const part = node('section')
       part.dataset.index = i

@@ -22,6 +22,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from pereplet.paths import ROOT
+from tools.demo_art import impression
 
 NAME = "Оттиск. Открытая мастерская ручной печати"
 HOME = "http://host.docker.internal:4173"
@@ -30,7 +31,7 @@ URL = "http://127.0.0.1:8765"
 
 def narrative():
     # Content was written from the two actual source pages, without a separate
-    # project brief, generated pictures or a claim that the studio exists.
+    # project brief or a claim that the studio exists.
     index = (ROOT / "examples/site/index.html").read_text()
     program = (ROOT / "examples/site/program.html").read_text()
     assert "Выбрать занятие" in index and "метки в углах" in index
@@ -120,6 +121,31 @@ async def write_demo(session, lib, origin, report):
     )
     print("Captured the two source screens and the path between them", flush=True)
 
+    # The agent draws the actual image. No hidden generator or dummy art
+    # runs in the service. Only this client's upload assigns the poster.
+    jpeg = impression()
+    state = await call(
+        "upload_cover",
+        **project,
+        expected_revision=state["revision"],
+        base_revision=base["revision"],
+        name="ottisk.jpg",
+        image_base64=base64.b64encode(jpeg).decode("ascii"),
+    )
+    state = await call(
+        "set_background",
+        **project,
+        expected_revision=state["revision"],
+        base_revision=base["revision"],
+        background="#f7f4e8",
+    )
+    cover = await session.call_tool("preview_cover", project)
+    assert not cover.isError and cover.content[1].mimeType == "image/jpeg"
+    info = json.loads(cover.content[0].text)
+    assert info["valid"] and (info["width"], info["height"]) == (1140, 1600)
+    (report / "showcase-cover.jpg").write_bytes(jpeg)
+    print("Attached 1140 × 1600 poster and set the page color over MCP", flush=True)
+
     async def finish(title, initial, previous, blocks, second=False):
         changed = await call(
             "update_blocks", **project, expected_revision=previous["revision"], blocks=blocks
@@ -133,6 +159,9 @@ async def write_demo(session, lib, origin, report):
             assert not result.isError, result.content[:1]
             details = json.loads(result.content[0].text)
             assert details["revision"] == changed["revision"]
+            opening = details["opening"]
+            assert opening["cover"] and not opening["missing"] and not opening["overflow"]
+            assert opening["background"] == "rgb(247, 244, 232)"
             assert not details["overflow"] and details["visual_checked"] and len(details["blocks"]) == 6
             assert not any(b["empty"] or b["overflow"] or b["missing"] for b in details["blocks"])
             (report / f"showcase-{width}.jpg").write_bytes(
@@ -185,6 +214,7 @@ async def generate(config, library):
         current = ui.post(endpoint, json={**request, "include_history": False}).raise_for_status().content
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         assert archive.read(".git/refs/heads/main").decode().strip() == saved["head"]
+        assert archive.read("assets/originals/ottisk.jpg") == (report / "showcase-cover.jpg").read_bytes()
         clip = archive.read("sources/selection.webm")
         inspect_video(clip)
         with zipfile.ZipFile(io.BytesIO(current)) as plain:

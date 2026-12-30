@@ -29,13 +29,17 @@ const pictures = Object.fromEntries(
     'data:image/png;base64,' + fs.readFileSync('examples/' + n).toString('base64'),
   ]),
 )
+const cover = 'pole-cover.jpg'
+pictures[cover] = 'data:image/jpeg;base64,' + fs.readFileSync('examples/' + cover).toString('base64')
 const embed = (names) => ({
   name: 'local-assets',
   setup(build) {
     build.onResolve({ filter: /^pereplet:/ }, (args) => ({ path: args.path, namespace: 'local' }))
     build.onLoad({ filter: /.*/, namespace: 'local' }, (args) => ({
       loader: 'json',
-      contents: JSON.stringify(args.path === 'pereplet:sample' ? { doc: sample, pictures } : icons(names)),
+      contents: JSON.stringify(
+        args.path === 'pereplet:sample' ? { doc: sample, pictures, cover } : icons(names),
+      ),
     }))
   },
 })

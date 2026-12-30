@@ -114,6 +114,11 @@ def test_browser_mcp(tmp_path, web):
                         check = json.loads(result.content[0].text)
                         assert check["visual_checked"] and not check["overflow"]
                         assert check["font"] == "Inter Variable"
+                        opening = check["opening"]
+                        assert opening["cover"] and not opening["missing"] and not opening["overflow"]
+                        assert abs(opening["coverWidth"] - 460) <= 1
+                        assert abs(opening["titleLeft"] - 493) <= 1
+                        assert opening["background"] == "rgb(255, 255, 255)"
                         assert len(check["blocks"]) == 6 and not any(
                             b["empty"] or b["overflow"] or b["missing"] for b in check["blocks"]
                         )

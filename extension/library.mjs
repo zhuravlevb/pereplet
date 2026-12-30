@@ -330,14 +330,14 @@ export function importDialog() {
   )
 }
 export function openOffline(load = false) {
-  const open = (plan, images) => {
+  const open = (plan, images, cover) => {
     release(images)
     s.offline = true
     s.images = images
     s.view = 'project'
     s.page = 'preview'
     const doc = {
-      meta: { title: plan.title },
+      meta: { title: plan.title, cover },
       blocks: plan.blocks,
       validation: { valid: true, issues: [], assets: [] },
       changed: [],
@@ -349,7 +349,7 @@ export function openOffline(load = false) {
     s.versions = []
     nav.render()
   }
-  if (!load) return open(normalize(sample.doc), new Map(Object.entries(sample.pictures)))
+  if (!load) return open(normalize(sample.doc), new Map(Object.entries(sample.pictures)), sample.cover)
   pick('.json,.png,.jpg,.jpeg,.gif', false, true, (files) =>
     act(async () => {
       const docs = files.filter((f) => f.name.endsWith('.json'))

@@ -59,6 +59,9 @@ async function review(page, ctx, { width, plan, images }, renderer) {
       const fonts = await document.fonts.load('400 18px "Inter Variable"', 'Обложка Title')
       await document.fonts.ready
       if (fonts.length < 2 || !fonts.every((f) => f.status === 'loaded')) throw Error('Inter is unavailable')
+      const opening = root.querySelector('.opening')
+      const cover = opening.querySelector('img')
+      const title = opening.querySelector('h1')
       const blocks = [...root.querySelectorAll('section')].map((s, index) => {
         const { height, top } = s.getBoundingClientRect()
         return {
@@ -72,6 +75,14 @@ async function review(page, ctx, { width, plan, images }, renderer) {
       })
       return {
         blocks,
+        opening: {
+          cover: !!cover,
+          missing: !!plan.cover && (!cover || cover.naturalWidth !== 1140 || cover.naturalHeight !== 1600),
+          coverWidth: cover ? Math.round(cover.getBoundingClientRect().width) : 0,
+          titleLeft: Math.round(title.getBoundingClientRect().left),
+          overflow: opening.scrollWidth > opening.clientWidth + 1,
+          background: getComputedStyle(root.querySelector('article')).backgroundColor,
+        },
         font: getComputedStyle(view).fontFamily.split(',')[0].replaceAll('"', ''),
         height: document.documentElement.scrollHeight,
         overflow: document.documentElement.scrollWidth > innerWidth,

@@ -384,7 +384,8 @@ function zoomControls() {
   </div>`
 }
 function viewSheet(doc, edit = false) {
-  const data = { title: doc.meta.title, blocks: doc.blocks }
+  const { title, cover, background } = doc.meta
+  const data = { title, cover, background, blocks: doc.blocks }
   return html`<div class="paper-scroll"><div class="sheet" style=${s.zoom ? 'width:' + s.zoom + '%;max-width:none' : ''}>
     ${preview(data, s.images, edit ? (i) => editBlock(i) : null)}
     ${
