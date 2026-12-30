@@ -64,7 +64,9 @@ class Studio:
             with FileLock(self.data / "locks" / (key + ".lock"), timeout=10):
                 yield
         except Timeout:
-            raise Problem("Проект занят. Повторите после завершения записи.", "locked", 409) from None
+            raise Problem(
+                "Pereplet ещё сохраняет работу. Повторите через несколько секунд.", "locked", 409
+            ) from None
 
     @contextmanager
     def project(self, lid: str, pid: str, *, trashed=False):
@@ -216,7 +218,7 @@ class Studio:
         for name, data in (sources or {}).items():
             files["sources/" + name] = data
         return self.create_files(
-            lid, files, "Сохранено из HSE Design" if received else "Создана презентация", pid
+            lid, files, "Сохранено из редактора" if received else "Создана презентация", pid
         )
 
     def demo(self, lid, pid=None):
@@ -347,7 +349,7 @@ class Studio:
                         appearance.jpeg(name, data, transport=False)
                     require(
                         not received or original not in files,
-                        "Для изображения из редактора требуется свободное имя",
+                        "Файл с таким именем уже есть. Переименуйте копию из редактора.",
                         "collision",
                         409,
                     )
@@ -445,7 +447,7 @@ class Studio:
         with self.project(lid, pid, trashed=restore) as h:
             h.snapshot().expect(revision)
             target = lib.folder(pid, not restore)
-            require(not target.exists(), "На этом месте уже есть работа", "duplicate", 409)
+            require(not target.exists(), "Папка с таким именем уже есть.", "duplicate", 409)
             target.parent.mkdir(exist_ok=True)
             h.path.rename(target)
         return dict(project_id=pid, deleted=not restore)

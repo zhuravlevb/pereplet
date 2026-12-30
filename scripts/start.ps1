@@ -80,7 +80,7 @@ function Set-PerepletClient([string]$Name, [string]$File, [string]$Skill) {
         if ((Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ne $hash) {
             Assert-PlainFile $File
             if ($present -ne [IO.File]::Exists($File) -or ($present -and (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -ne $hash)) {
-                throw "Профиль изменён параллельно. Проверьте копию в $config\backups."
+                throw "Кто-то изменил профиль во время установки. Проверьте копию в $config\backups."
             }
             $draft = "$File.$([guid]::NewGuid().ToString('N')).tmp"
             [IO.File]::Copy($stage, $draft)
@@ -189,16 +189,16 @@ if ([IO.File]::Exists("$root\prebuilt\extension\manifest.json") -and [IO.Directo
     Assert-PlainFile "$bundle.sha256"
     Assert-PlainFile "$bundle.tar.gz"
     if (-not ([IO.File]::Exists("$bundle.sha256") -and [IO.File]::Exists("$bundle.tar.gz"))) {
-        throw "Нужна сборка Pereplet для $arch. Проверьте комплектность ZIP."
+        throw "Нужна сборка Pereplet для $arch. Распакуйте ZIP для этой платформы целиком."
     }
     $expected = [IO.File]::ReadAllText("$bundle.sha256").Trim() -split '\s+'
     if ($expected.Length -ne 2 -or $expected[0] -notmatch '^[a-f0-9]{64}$' -or $expected[1] -notmatch '^[a-f0-9]{64}$') {
-        throw "Повреждена контрольная сумма поставки."
+        throw "Не удалось прочитать контрольную сумму сборки."
     }
     $tagged = "$image-$arch"
     $ids = @(Invoke-PerepletDocker image ls --filter "label=pereplet_build=$($expected[1])" --quiet $tagged)
     if ($ids.Count -eq 0) {
-        if ((Get-FileHash -LiteralPath "$bundle.tar.gz" -Algorithm SHA256).Hash -ne $expected[0]) { throw "Повреждён образ Pereplet." }
+        if ((Get-FileHash -LiteralPath "$bundle.tar.gz" -Algorithm SHA256).Hash -ne $expected[0]) { throw "Контрольная сумма образа Pereplet не совпала. Проверьте ZIP." }
         Invoke-PerepletDocker image load --input "$bundle.tar.gz"
         if ((Invoke-PerepletDocker image inspect --format '{{.Config.Labels.pereplet_build}}' $tagged) -ne $expected[1]) { throw 'Проверьте версию образа Pereplet.' }
     }
@@ -217,7 +217,7 @@ if ($useLocal) {
     if ($node) { $nodeBin = $node.Source }
     else {
         $platform = 'win-x64'
-        Write-Host "Для модуля нужен Node. Загружаю отдельную копию только в dist на этой машине."
+        Write-Host "Для модуля нужен Node.js 22 или новее. Pereplet загрузит свою копию в dist."
     }
     $runner = Get-FolderPath "$root\dist\worker-$platform"
     Invoke-PerepletDocker @build --target native-worker --build-arg "HOST_NODE=$platform" --output "type=local,dest=$runner" .
@@ -241,7 +241,7 @@ if ($useLocal) {
     exit $LASTEXITCODE
 }
 if ([IO.File]::ReadAllText("$config\profile").Trim() -eq 'local') {
-    Write-Host 'Для проверки в установленном Chrome или Edge оставьте открытым терминал с командой .\start.bat browser local'
+    Write-Host 'Для проверки в Chrome, Chromium или Edge оставьте открытым терминал с командой .\start.bat browser local'
 }
 if ($action -eq 'agents' -or ($args.Count -eq 0 -and -not [Console]::IsInputRedirected)) {
     $codex = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { "$userDir\.codex" }

@@ -57,7 +57,8 @@ def apply(client, action, config, folder, state, key):
         if action == "remove":
             return False
         require(
-            not saved and old is None, "У клиента уже есть собственный Pereplet. Настройки не изменены."
+            not saved and old is None,
+            "В этом профиле уже есть настройки Pereplet. Они остались без изменений.",
         )
     else:
         require(
@@ -96,7 +97,7 @@ def apply(client, action, config, folder, state, key):
         updated = b"\xef\xbb\xbf" + updated
     require(
         (config.read_bytes() if config.exists() else b"") == original and tree(folder) == saved,
-        "Профиль изменился. Остановлено до записи.",
+        "Профиль изменился. Pereplet ничего не записал.",
     )
     try:
         if new_receipt:

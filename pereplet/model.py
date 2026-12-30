@@ -141,7 +141,7 @@ def chart(block):
         values = [float(row[1].replace(",", ".")) for row in block["rows"]]
         require(
             min(values) >= 0 and max(values) > 0,
-            "Доли должны быть неотрицательными с суммой больше нуля",
+            "Введите числа от нуля. Хотя бы одна доля должна быть больше нуля.",
             "chart",
         )
 
@@ -183,7 +183,7 @@ def validate_block(block: dict, anchors: set):
     if kind == "projects":
         require(
             len(set(x.lower() for x in block["project_ids"])) == len(block["project_ids"]),
-            "Проект повторяется",
+            "Уберите повторный ID проекта.",
             "schema",
         )
     if "anchor" in block:
@@ -217,14 +217,14 @@ def parse(files: dict[str, bytes]):
     if "background" in meta:
         appearance.color(meta["background"])
     refs = meta.get("references", [])
-    require(isinstance(refs, list) and len(refs) <= 100, "Нужен список предоставленных источников")
+    require(isinstance(refs, list) and len(refs) <= 100, "Перечислите источники в массиве references.")
     for ref in refs:
         require(isinstance(ref, str) and 0 < len(ref) < 2048, "Проверьте источник")
         try:
             u = urlsplit(ref)
             require(
                 u.scheme in {"http", "https"} and u.hostname and not u.username and not u.password,
-                "Укажите адрес http(s) без данных входа",
+                "Укажите адрес HTTP или HTTPS без логина и пароля.",
             )
         except ValueError:
             raise Problem("Проверьте адрес источника") from None

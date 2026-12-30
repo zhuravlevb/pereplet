@@ -44,7 +44,7 @@ LOCAL_CONFIG = b"""[core]
 """
 MAIN = b"ref: refs/heads/main\n"
 STALE = "Версия на диске изменилась. Обновите просмотр и сравните правки."
-DIRTY = "Сначала сохраните изменения на диске отдельной версией."
+DIRTY = "Сначала сохраните правки из рабочей папки в отдельной версии."
 SECRET = re.compile(
     rb"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|"
     rb"(?:gh[pousr]_|github_pat_|sk-(?:proj-)?)[A-Za-z0-9_-]{18,}|AKIA[A-Z0-9]{16}|"
@@ -78,16 +78,20 @@ def validate_config(data: bytes):
     # load user filters, alternate stores or per-checkout configuration.
     require(
         data.replace(b"\r\n", b"\n") == LOCAL_CONFIG,
-        "Конфигурация Git отличается от безопасной копии Pereplet",
+        "Настройки Git изменились. Проверьте .git/config.",
         "unsafe_git",
     )
 
 
 def git_guard(root: Path):
     git_dir = root / ".git"
-    require(git_dir.is_dir() and not linked(git_dir), "Нужен независимый Git проекта", "unsafe_git")
+    require(
+        git_dir.is_dir() and not linked(git_dir),
+        "У презентации должен быть свой репозиторий Git.",
+        "unsafe_git",
+    )
     for folder in ("objects", "refs", "refs/heads", "objects/info", "logs", "logs/refs", "logs/refs/heads"):
-        require(not linked(git_dir / folder), "Ссылки в Git запрещены", "unsafe_git")
+        require(not linked(git_dir / folder), "Уберите символические ссылки из .git.", "unsafe_git")
     for file in (
         "HEAD",
         "refs/heads/main",
@@ -100,7 +104,7 @@ def git_guard(root: Path):
         p = git_dir / file
         require(
             not linked(p) and (not p.exists() or (p.is_file() and p.stat().st_nlink == 1)),
-            "Ссылки в Git запрещены",
+            "Уберите символические ссылки из .git.",
             "unsafe_git",
         )
     for file in (
@@ -120,7 +124,9 @@ def git_guard(root: Path):
     ):
         p = git_dir / file
         require(
-            not p.exists() and not linked(p), "Несовместимая или незавершённая операция Git", "unsafe_git"
+            not p.exists() and not linked(p),
+            "Завершите текущую операцию Git и проверьте состояние репозитория.",
+            "unsafe_git",
         )
     validate_config(read_file(git_dir / "config", 4096))
     require(read_file(git_dir / "HEAD", 100) == MAIN, "Переключитесь на основную ветку main", "branch")
@@ -128,7 +134,7 @@ def git_guard(root: Path):
         for folder, dirs, files in os.walk(git_dir / base):
             for name in dirs + files:
                 p = Path(folder) / name
-                require(not linked(p), "Ссылка в объектном хранилище Git", "unsafe_git")
+                require(not linked(p), "В .git/objects есть символическая ссылка.", "unsafe_git")
                 if name in files:
                     st = p.lstat()
                     require(p.is_file() and st.st_nlink == 1, "Недопустимый объект Git", "unsafe_git")
@@ -173,7 +179,8 @@ def differences(a: dict, b: dict):
 
 def check_files(files: dict[str, bytes]):
     require(
-        len(files) <= MAX_ITEMS and sum(map(len, files.values())) <= MAX_PROJECT, "Превышен размер проекта"
+        len(files) <= MAX_ITEMS and sum(map(len, files.values())) <= MAX_PROJECT,
+        "В проекте может быть до 4096 файлов общим размером до 512 МиБ.",
     )
     require(
         files.get(".gitattributes") in (ATTRIBUTES, ORIGINAL_ATTRIBUTES),
@@ -273,7 +280,9 @@ class History:
         )
         versions = []
         for sha, epoch, title, parents in zip(*[iter(rows[:-1])] * 4):
-            require(" " not in parents, "Обнаружена нелинейная история")
+            require(
+                " " not in parents, "В истории есть развилки. Для Pereplet нужна одна цепочка коммитов."
+            )
             versions.append(dict(sha=sha, date=int(epoch) * 1000, title=title))
         return versions
 
@@ -351,7 +360,7 @@ class History:
             return state.head
         require(
             set(paths) <= set(state.changed) and paths,
-            "Состав изменений не совпадает. Обновите просмотр.",
+            "Список правок изменился. Обновите просмотр.",
             "stale",
             409,
         )
@@ -375,7 +384,7 @@ class History:
         try:
             lock.touch(exist_ok=False)
         except FileExistsError:
-            raise Problem("Индекс Git занят", "locked", 409) from None
+            raise Problem("Индекс Git занят. Дождитесь окончания записи.", "locked", 409) from None
         try:
             # One private index creates the commit. The other preserves all unrelated staging.
             with tempfile.TemporaryDirectory(dir=self.dot) as tmp:

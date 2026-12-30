@@ -35,7 +35,7 @@ configure_client() {
     if ! cmp -s "$staged" "$staged.before"; then
       if [[ -L "$file" || ( "$present" = 0 && -e "$file" ) ]] ||
          { [[ "$present" = 1 ]] && ! cmp -s "$file" "$staged.before"; }; then
-        fail "Профиль изменён параллельно. Проверьте копию в $config/backups."
+        fail "Кто-то изменил профиль во время установки. Проверьте копию в $config/backups."
       fi
       draft=$(mktemp "$file.pereplet.XXXXXX")
       cat "$staged" > "$draft"

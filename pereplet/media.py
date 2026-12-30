@@ -46,10 +46,12 @@ def inspect_image(name: str, data: bytes, *, transport: bool = True):
             width, height = im.size
             require(
                 max(im.size) <= 5262 and min(im.size) <= 3720,
-                f"{name} · слишком большое разрешение",
+                f"{name} · уменьшите длинную сторону до 5262 пикселей, короткую до 3720",
                 "dimensions",
             )
-            require(width / height >= 0.6, f"{name} · ширина/высота меньше 0,6", "dimensions")
+            require(
+                width / height >= 0.6, f"{name} · ширина должна быть не меньше 60% высоты", "dimensions"
+            )
             loop = im.info.get("loop")
             frames, duration, transparency = 0, 0, False
             signature = hashlib.sha256()

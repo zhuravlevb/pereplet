@@ -121,10 +121,10 @@ if [[ -f prebuilt/extension/manifest.json && -d images ]]; then
   esac
   bundle="images/app-linux-$arch"
   [[ -f "$bundle.sha256" && -f "$bundle.tar.gz" && ! -L "$bundle.tar.gz" ]] ||
-    fail "Нужна сборка Pereplet для $arch. Проверьте комплектность ZIP."
+    fail "Нужна сборка Pereplet для $arch. Распакуйте ZIP для этой платформы целиком."
   read -r expected expected_id < "$bundle.sha256"
   [[ "$expected" =~ ^[0-9a-f]{64}$ && "$expected_id" =~ ^[0-9a-f]{64}$ ]] ||
-    fail "Повреждена контрольная сумма поставки."
+    fail "Не удалось прочитать контрольную сумму сборки."
   tagged="$image-$arch"
   # A load can change the manifest ID between Docker's classic and containerd stores.
   if [[ "$(docker image inspect --format '{{.Config.Labels.pereplet_build}}' "$tagged" 2>/dev/null || true)" != "$expected_id" ]]; then
@@ -133,7 +133,7 @@ if [[ -f prebuilt/extension/manifest.json && -d images ]]; then
     else
       sum=$(shasum -a 256 < "$bundle.tar.gz")
     fi
-    [[ "${sum%% *}" = "$expected" ]] || fail "Повреждён образ Pereplet."
+    [[ "${sum%% *}" = "$expected" ]] || fail "Контрольная сумма образа Pereplet не совпала. Проверьте ZIP."
     docker image load --input "$bundle.tar.gz"
     [[ "$(docker image inspect --format '{{.Config.Labels.pereplet_build}}' "$tagged")" = "$expected_id" ]] ||
       fail "Проверьте версию образа Pereplet."
@@ -152,7 +152,7 @@ if [[ "$local_browser" = 1 ]]; then
       Linux-aarch64|Linux-arm64) private_node=linux-arm64 ;;
       *) fail "Для этой платформы используйте browser on." ;;
     esac
-    echo "Для модуля нужен Node. Загружаю отдельную копию только в dist на этой машине."
+    echo "Для модуля нужен Node.js 22 или новее. Pereplet загрузит свою копию в dist."
   fi
   runner="$root/dist/worker-$private_node"
   [[ ! -L "$runner" && "$runner" != *,* ]] || fail "Проверьте папку dist."
@@ -184,7 +184,7 @@ if [[ "$local_browser" = 1 ]]; then
   exec "$node_bin" "$runner/worker.mjs" --local "$config"
 fi
 if [[ "$(cat "$config/profile")" = local ]]; then
-  echo "Для проверки в установленном Chrome или Edge оставьте открытым терминал с командой ./start.sh browser local"
+  echo "Для проверки в Chrome, Chromium или Edge оставьте открытым терминал с командой ./start.sh browser local"
 fi
 if [[ -n "$agent_action" || ( -t 0 && "$default_start" = 1 ) ]]; then
   source "$root/scripts/agents.sh"

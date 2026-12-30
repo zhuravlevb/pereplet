@@ -167,10 +167,10 @@ async function main() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((err) => {
     const friendly = {
-      browser: 'Chrome, Edge или Chromium не найден. Задайте PEREPLET_CHROMIUM или выберите browser on.',
+      browser: 'Укажите путь к Chrome, Edge или Chromium в PEREPLET_CHROMIUM или выберите browser on.',
       launch:
         'Не удалось запустить изолированный браузер. Проверьте установку и системную песочницу или выберите browser on.',
-      busy: 'Другой процесс браузера уже подключён.',
+      busy: 'К Pereplet уже подключён браузер.',
       offline: 'Запустите Pereplet в нужном режиме браузера.',
     }
     console.error(friendly[err.message] || 'Модуль браузера остановлен. Проверьте соединение и настройки.')

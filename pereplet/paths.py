@@ -113,7 +113,7 @@ def check_root(root: Path, others: list[Path]):
     require(not any(linked(p) for p in (root, *root.parents)), "В пути библиотеки есть ссылка")
     for other in others:
         require(not intersects(root, other), f"Папка {root} пересекается с {other}", "overlap")
-    require(not (root / ".git").exists(), "Корень библиотеки не должен быть репозиторием")
+    require(not (root / ".git").exists(), "Выберите для библиотеки папку без .git.")
     return root
 
 
@@ -166,7 +166,7 @@ def component(name: str) -> str:
         )
         and len(name.encode("utf-8")) <= 240
         and len(name.encode("utf-16-le")) <= MAX_NAME * 2,
-        "Непереносимое или небезопасное имя файла",
+        "Переименуйте файл. Нужен безопасный вариант для Windows, macOS и Linux.",
         "path",
     )
     return unicodedata.normalize("NFC", name)
@@ -222,7 +222,7 @@ def read_file(path: Path, cap=MAX_FILE):
         "Нужен обычный файл без ссылок",
         "path",
     )
-    require(st.st_size <= cap, f"{path.name} · превышен локальный лимит")
+    require(st.st_size <= cap, f"{path.name} · проверьте размер файла")
     with path.open("rb") as file:
         now = os.fstat(file.fileno())
         require(os.path.samestat(st, now), "Файл изменился", "stale", 409)
@@ -245,7 +245,11 @@ def inventory(root: Path) -> dict[str, Path]:
                 continue
             key = prefix + path.name
             require(not linked(path), "Ссылки в презентации запрещены", "path")
-            require(sort_key(key) not in seen, "Совпадение имён с учётом регистра или Unicode", "collision")
+            require(
+                sort_key(key) not in seen,
+                "Два пути совпадают после приведения регистра и символов Unicode. Измените одно из имён.",
+                "collision",
+            )
             seen.add(sort_key(key))
             require(len(seen) <= MAX_ITEMS, "Слишком много файлов")
             if path.is_dir():
@@ -256,7 +260,10 @@ def inventory(root: Path) -> dict[str, Path]:
                 st = path.lstat()
                 total += st.st_size
                 require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1, "Небезопасный файл")
-                require(total <= MAX_PROJECT and st.st_size <= MAX_FILE, "Превышен размер проекта")
+                require(
+                    total <= MAX_PROJECT and st.st_size <= MAX_FILE,
+                    "Один файл может весить до 128 МиБ, вся работа — до 512 МиБ.",
+                )
                 files[rel] = path
 
     require(root.is_dir() and not linked(root), "Проект не найден", "missing", 404)
@@ -290,6 +297,6 @@ def case_check(paths):
             piece = "/".join(path.split("/")[: i + 1])
             require(
                 seen.setdefault(sort_key(piece), piece) == piece,
-                "Совпадение имён без учёта регистра",
+                "Имена различаются только регистром. Переименуйте один из файлов.",
                 "collision",
             )

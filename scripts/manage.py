@@ -30,7 +30,7 @@ def valid_host(path, home, excluded):
         and ".." not in path.parts
         and not folded(home).startswith(folded(path))
         and not re.search(r"[,\x00-\x1f]", str(path)),
-        "Укажите абсолютный путь к отдельной папке, без запятых и управляющих символов",
+        "Укажите полный путь к отдельной папке. Уберите запятые и управляющие символы.",
     )
     require(
         not any(overlaps(path, item) for item in excluded),
@@ -95,7 +95,8 @@ def configure(args, state: Path, output: Path):
             for origin in args.origin:
                 u = urlsplit(origin)
                 require(
-                    not u.query and not u.fragment and u.path in ("", "/"), "Нужен адрес сайта без пути"
+                    not u.query and not u.fragment and u.path in ("", "/"),
+                    "Укажите протокол, домен и порт сайта без пути к странице.",
                 )
                 browser["origins"].append(check_origin(origin))
     require(re.fullmatch(r"\d+:\d+", args.user), "Недопустимый UID или GID")

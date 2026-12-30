@@ -40,7 +40,7 @@ class Runner:
     def call(self, kind, **data) -> bytes:
         with self.changed:
             require(self.available(), "Запустите модуль браузера", "browser", 503)
-            require(self.current is None, "Браузер занят. Повторите после завершения задачи.", "busy", 409)
+            require(self.current is None, "Браузер занят. Дождитесь конца проверки.", "busy", 409)
             work = Work(dict(kind=kind, **data))
             self.current = work
             self.changed.notify_all()

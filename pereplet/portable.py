@@ -53,7 +53,10 @@ def collect(hist: History):
     result, offset = {}, 0
     for line in info:
         oid, kind, size = line.decode().split()
-        require(reply[offset : offset + len(line)] == line, "История изменилась в ходе чтения")
+        require(
+            reply[offset : offset + len(line)] == line,
+            "История изменилась, пока Pereplet читал файлы. Повторите экспорт.",
+        )
         offset += len(line) + 1
         data = reply[offset : offset + int(size)]
         offset += int(size) + 1
@@ -71,7 +74,7 @@ def verify(head, objects, files):
         budget -= 1
         require(
             budget >= 0 and key in objects and objects[key][0] == expected,
-            "Неполная или слишком большая история",
+            "В истории не хватает объектов Git или она слишком велика для ZIP.",
         )
         seen.add(key)
         return objects[key][1]
@@ -119,7 +122,7 @@ def verify(head, objects, files):
             and lines[-1].startswith(b"committer ")
             and PERSON.fullmatch(lines[-2][7:])
             and PERSON.fullmatch(lines[-1][10:]),
-            "Проверьте личные данные в истории Git. Ожидалась локальная подпись Pereplet.",
+            "Проверьте имя и почту в истории Git. Экспорт с историей поддерживает только локальную подпись Pereplet.",
         )
         require(len(message) <= 8192 and "\0" not in message.decode(), "Проверьте сообщение коммита")
         no_secrets("История", message)
@@ -134,7 +137,7 @@ def verify(head, objects, files):
         if len(lines) == 4:
             require(
                 lines[1].startswith(b"parent ") and OID.fullmatch(lines[1][7:].decode()),
-                "Проверьте родителя версии",
+                "Проверьте ссылку на предыдущий коммит.",
             )
             current = lines[1][7:].decode()
         else:
@@ -171,7 +174,7 @@ def pack_current(files):
             method = zipfile.ZIP_STORED if len(content) >= 2 * MIB else zipfile.ZIP_DEFLATED
             out.writestr(zipfile.ZipInfo(path), content, compress_type=method)
         list(entries(out))
-    require(buf.tell() <= MAX_ZIP, "Архив превышает локальный лимит")
+    require(buf.tell() <= MAX_ZIP, "Размер ZIP не должен превышать 512 МиБ.")
     return buf.getvalue()
 
 
@@ -182,14 +185,14 @@ def pack(hist, snap):
         + sum(len(item[1]) for item in objects.values())
         + 64 * len(objects)
         <= MAX_CONTENT,
-        "Файлы и история превышают лимит распаковки ZIP",
+        "После распаковки файлы и история займут больше 768 МиБ.",
     )
     verify(snap.head, objects, snap.files)
     buf = io.BytesIO()
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
         rebuilt = rebuild(folder, snap.head, objects, snap.files)
-        require(rebuilt.versions() == hist.versions(), "Набор версий не совпал")
+        require(rebuilt.versions() == hist.versions(), "Версии в ZIP отличаются от исходных.")
         with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as out:
             for path in sorted(folder.rglob("*")):
                 if path.is_file():
@@ -208,7 +211,7 @@ def pack(hist, snap):
                     out.write(path, name, compress_type=method)
             # Apply the same structure and size limits as the receiving machine.
             list(entries(out))
-    require(buf.tell() <= MAX_ZIP, "Архив превышает локальный лимит")
+    require(buf.tell() <= MAX_ZIP, "Размер ZIP не должен превышать 512 МиБ.")
     return buf.getvalue()
 
 
@@ -226,7 +229,7 @@ def loose(name, raw, budget):
     kind, length = header.decode().split(" ")
     require(
         kind in ("blob", "tree", "commit") and str(len(data)) == length and object_id(kind, data) == name,
-        "Несовпадение хеша в Git",
+        "Контрольная сумма объекта Git не совпала. Проверьте архив.",
     )
     return kind, data
 
@@ -279,7 +282,7 @@ def entries(archive):
             continue
         require(
             info.file_size < 2 * MIB or info.file_size <= max(1, info.compress_size) * 500,
-            "Подозрительное сжатие ZIP",
+            "Файлы в ZIP сжаты слишком сильно. Создайте архив без сжатия.",
         )
         # A filesystem can return decomposed names for an unchanged Git tree.
         # Keep the raw names in "seen" so distinct aliases are still rejected.
@@ -411,7 +414,7 @@ def load(archive, folder, *, preserve_history=True):
         write_atomic(folder / path, contents)
     h = History.init(folder)
     snap = h.snapshot()
-    h.commit(snap, snap.changed, "Импортирована презентация")
+    h.commit(snap, snap.changed, "Импорт презентации")
     return "restarted" if has_git else "created"
 
 
