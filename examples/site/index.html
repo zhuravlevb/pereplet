@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Оттиск · Открытая мастерская ручной печати</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><span>Оттиск</span><span>Открытая мастерская</span><a href="program.html">Программа</a></header>
+  <main>
+    <div class="poster">
+      <div>
+        <h1>Плакат<br>за один<br>вечер</h1>
+        <p>Нарисуйте трафарет и напечатайте первый тираж вручную. Бумага и краски уже в мастерской.</p>
+      </div>
+      <svg class="print" viewBox="0 0 600 620" role="img" aria-label="Два пересекающихся оттиска синей и оранжевой краской">
+        <defs>
+          <path id="petal" d="M0 0 Q-92-230 0-258 Q92-230 0 0Z"/>
+          <g id="four">
+            <use href="#petal"/><use href="#petal" transform="rotate(22.5)"/>
+            <use href="#petal" transform="rotate(45)"/><use href="#petal" transform="rotate(67.5)"/>
+          </g>
+          <g id="flower">
+            <use href="#four"/><use href="#four" transform="rotate(90)"/>
+            <use href="#four" transform="rotate(180)"/><use href="#four" transform="rotate(270)"/>
+          </g>
+        </defs>
+        <use href="#flower" transform="translate(273 268)" fill="#ff5118"/>
+        <use href="#flower" transform="translate(337 361) rotate(12)" fill="#183ede" style="mix-blend-mode:multiply"/>
+        <path stroke="currentColor" stroke-width="2" d="M14 4v20M4 14h20M586 4v20m-10-10h20M14 596v20M4 606h20M586 596v20m-10-10h20"/>
+      </svg>
+    </div>
+    <section>
+      <h2>Сначала один цвет,<br>потом второй</h2>
+      <p>На пробном листе совместите метки в углах. Попробуйте сдвинуть второй слой, чтобы увидеть, как меняется рисунок.</p>
+      <a href="program.html">Выбрать занятие</a>
+    </section>
+  </main>
+  <footer>Учебный проект. Мастерская вымышленная.</footer>
+</body>
+</html>
