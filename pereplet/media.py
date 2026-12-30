@@ -9,7 +9,8 @@ from pathlib import Path
 
 from PIL import Image, ImageOps, ImageSequence
 
-from .paths import MIB, Problem, as_json, digest, from_json, image_name, require
+from . import binary
+from .paths import MIB, Problem, as_json, asset_name, digest, from_json, image_name, require
 
 MAX_TRANSFER = 16 * MIB
 MAX_DECODED_PIXELS = 120_000_000
@@ -17,6 +18,21 @@ ORIGINAL = "assets/originals/"
 COPY = "assets/optimized/"
 CATALOG = "assets/catalog.json"
 TYPES = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".gif": "GIF"}
+
+
+def is_image(name: str):
+    return Path(name).suffix.lower() in TYPES
+
+
+def transport_file(name: str):
+    return (COPY if is_image(name) else ORIGINAL) + name
+
+
+def inspect_asset(name: str, data: bytes, *, transport: bool = True):
+    asset_name(name)
+    if is_image(name):
+        return inspect_image(name, data, transport=transport)
+    return binary.inspect(name, data)
 
 
 def inspect_image(name: str, data: bytes, *, transport: bool = True):
@@ -123,14 +139,14 @@ def compressed(name: str, data: bytes):
 
 def catalogue(files: dict[str, bytes]):
     raw = from_json(files.get(CATALOG, b"{}"), CATALOG)
-    require(isinstance(raw, dict), "Повреждён каталог изображений")
+    require(isinstance(raw, dict), "Не удалось прочитать каталог файлов")
     for name, row in raw.items():
-        image_name(name)
+        asset_name(name)
         require(
             isinstance(row, dict)
             and set(row) <= {"source", "copy", "received"}
             and isinstance(row.get("received", False), bool),
-            "Повреждён каталог изображений",
+            "Не удалось прочитать каталог файлов",
         )
     return raw
 
@@ -139,13 +155,16 @@ def register(files: dict[str, bytes], names: list[str], optimize=True, received=
     catalog = catalogue(files)
     require(names and len(set(names)) == len(names), "Выберите разные файлы")
     for name in names:
-        name = image_name(name)
+        name = asset_name(name)
         data = files.get(ORIGINAL + name)
         require(data is not None, f"Скопируйте {name} в assets/originals", "missing_media")
         item = {"source": digest(data)}
         if received or catalog.get(name, {}).get("received"):
             item["received"] = True
-        if optimize:
+        if not is_image(name):
+            inspect_asset(name, data)
+            item["copy"] = item["source"]
+        elif optimize:
             copy, _ = compressed(name, data)
             files[COPY + name] = copy
             item["copy"] = digest(copy)
@@ -161,9 +180,9 @@ def describe(files: dict[str, bytes], names: list[str]):
     catalog = catalogue(files)
     rows = []
     for name in dict.fromkeys(names):
-        image_name(name)
+        asset_name(name)
         data = files.get(ORIGINAL + name)
-        copy = files.get(COPY + name)
+        copy = files.get(transport_file(name))
         saved = catalog.get(name, {})
         row = dict(
             name=name,
@@ -180,7 +199,7 @@ def describe(files: dict[str, bytes], names: list[str]):
                 f"{name} · подготовьте копию для переноса",
                 "stale_media",
             )
-            info = inspect_image(name, copy)
+            info = inspect_asset(name, copy)
             if info["mime"] == "image/gif":
                 require(
                     info == inspect_image(name, data, transport=False),

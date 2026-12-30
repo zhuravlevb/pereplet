@@ -26,7 +26,7 @@ from .contracts import (
     Version,
     clean_blocks,
 )
-from .paths import MAX_FILE, MAX_PROJECT, MIB, Problem, image_name, require
+from .paths import MAX_FILE, MAX_PROJECT, MIB, Problem, asset_name, require
 from .projects import Studio
 from .tools import create_mcp
 
@@ -106,11 +106,14 @@ class LocalOnly:
 def uploads(images):
     result, total = {}, 0
     for image in images:
-        name = image_name(image.filename)
+        name = asset_name(image.filename)
         require(name not in result, "Имя файла повторяется")
         content = image.file.read(MAX_FILE + 1)
         total += len(content)
-        require(len(content) <= MAX_FILE and total <= MAX_PROJECT, "Превышен размер материалов")
+        require(
+            len(content) <= MAX_FILE and total <= MAX_PROJECT,
+            "Один файл может весить до 128 МиБ, все вместе — до 512 МиБ",
+        )
         result[name] = content
     return result
 

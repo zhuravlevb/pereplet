@@ -287,11 +287,11 @@ def entries(archive):
     case_check(seen)
 
 
-def canonical_images(blocks):
+def canonical_assets(blocks):
     """Canonicalize file references, never author text, captions or Git objects."""
     for block in blocks:
         if isinstance(block.get("files"), list):
-            block["files"] = [media.image_name(n) for n in block["files"]]
+            block["files"] = [media.asset_name(n) for n in block["files"]]
     return blocks
 
 
@@ -301,7 +301,7 @@ def complete_snapshot(files):
     if "blocks.json" in files:
         blocks = from_json(files["blocks.json"], "blocks.json")
         # Preserve author JSON byte for byte when all IDs are already present.
-        with_ids = canonical_images(model.with_ids(blocks))
+        with_ids = canonical_assets(model.with_ids(blocks))
         if with_ids != blocks:
             files["blocks.json"] = as_json(with_ids)
     check_files(files)
@@ -314,12 +314,12 @@ def complete_snapshot(files):
     missing = []
     supplied = media.catalogue(files)
     case_check(supplied)
-    catalog = {media.image_name(key): value for key, value in supplied.items()}
+    catalog = {media.asset_name(key): value for key, value in supplied.items()}
     for path in files:
         if not path.startswith(media.ORIGINAL):
             continue
         name = path.removeprefix(media.ORIGINAL)
-        if media.COPY + name not in files:
+        if media.transport_file(name) not in files or (not media.is_image(name) and name not in catalog):
             missing.append(name)
         elif name not in catalog:
             # Never attest an arbitrary, unverified derivative as a verified copy.
@@ -384,7 +384,7 @@ def load(archive, folder, *, preserve_history=True):
         return "preserved"
     if "project.json" not in files or "blocks.json" not in files:
         docs = [k for k in files if k.endswith(".hse.json") or k == "project.json"]
-        require(len(docs) == 1, "Нужна папка Pereplet или один файл .hse.json с изображениями")
+        require(len(docs) == 1, "Нужна папка Pereplet или один файл .hse.json с материалами")
         source = files.pop(docs[0])
         doc = from_json(source, docs[0])
         require(
@@ -395,10 +395,10 @@ def load(archive, folder, *, preserve_history=True):
             and all(isinstance(b, dict) and "id" not in b for b in doc["blocks"]),
             "Проверьте формат HSE v1",
         )
-        work = model.materialize(doc["title"], canonical_images(doc["blocks"]))
+        work = model.materialize(doc["title"], canonical_assets(doc["blocks"]))
         work["sources/" + docs[0]] = source
         for key, contents in files.items():
-            work[media.ORIGINAL + media.image_name(key)] = contents
+            work[media.ORIGINAL + media.asset_name(key)] = contents
         if files:
             media.register(work, list(files))
         files = work

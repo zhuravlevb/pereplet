@@ -55,7 +55,7 @@ def create_mcp(studio: Studio, settings: Settings, browser):
         return dict(
             version="0.1.0",
             schema=1,
-            media=["png", "jpg", "jpeg", "gif"],
+            media=["png", "jpg", "jpeg", "gif", "mp3", "wav", "glb", "fbx"],
             history="git",
             browser=browser.available(),
             browser_mode=settings.worker,
@@ -221,7 +221,7 @@ def create_mcp(studio: Studio, settings: Settings, browser):
     def optimize_assets(
         library_id: str, project_id: str, expected_revision: Revision, names: list[str]
     ) -> dict[str, object]:
-        """Create verified copies in assets/optimized. Never modify originals."""
+        """Prepare image copies in assets/optimized. Validate audio and 3D files in place. Keep originals intact."""
         require(names, "Укажите имена изображений")
         return summary(studio.update(library_id, project_id, expected_revision, optimize=names))
 

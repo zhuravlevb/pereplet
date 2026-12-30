@@ -284,7 +284,11 @@ def compare(left: dict[str, bytes], right: dict[str, bytes]):
 
     def file_ids(files, block):
         return [
-            (name, digest(files.get(media.ORIGINAL + name, b"")), digest(files.get(media.COPY + name, b"")))
+            (
+                name,
+                digest(files.get(media.ORIGINAL + name, b"")),
+                digest(files.get(media.transport_file(name), b"")),
+            )
             for name in block.get("files", [])
         ]
 

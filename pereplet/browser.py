@@ -37,16 +37,17 @@ class Browser:
             with self.studio.project(library_id, project_id) as h:
                 snap = h.snapshot()
                 report = model.enforce(snap.files)
+                pictures = [a for a in report["assets"] if media.is_image(a["name"])]
                 require(
-                    sum(a["bytes"] for a in report["assets"]) <= 96 * MIB,
-                    "Слишком много медиа для одного просмотра",
+                    sum(a["bytes"] for a in pictures) <= 96 * MIB,
+                    "За один раз можно проверить до 96 МиБ изображений",
                 )
                 images = {
                     a["name"]: "data:"
                     + a["mime"]
                     + ";base64,"
                     + base64.b64encode(snap.files[media.COPY + a["name"]]).decode("ascii")
-                    for a in report["assets"]
+                    for a in pictures
                 }
                 plan = model.legacy(snap.files)
                 plan["cover"] = report["cover"]["name"] if report["cover"] else None

@@ -21,7 +21,10 @@ MAX_NAME = 175
 ROOT = Path(__file__).resolve().parents[1]
 ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
 MEDIA = {".png", ".jpg", ".jpeg", ".gif"}
-SOURCE_TYPES = MEDIA | {
+AUDIO = {".mp3", ".wav"}
+MESHES = {".glb", ".fbx"}
+ASSETS = MEDIA | AUDIO | MESHES
+SOURCE_TYPES = ASSETS | {
     ".md",
     ".txt",
     ".json",
@@ -35,7 +38,7 @@ SOURCE_TYPES = MEDIA | {
     ".yaml",
     ".yml",
 }
-ATTRIBUTES = b"""* -text
+ORIGINAL_ATTRIBUTES = b"""* -text
 *.json text eol=lf
 *.txt text eol=lf
 *.md text eol=lf
@@ -50,6 +53,14 @@ ATTRIBUTES = b"""* -text
 *.mov binary
 *.webm binary
 """
+ATTRIBUTES = (
+    ORIGINAL_ATTRIBUTES
+    + b"""*.mp3 binary
+*.wav binary
+*.glb binary
+*.fbx binary
+"""
+)
 PROJECT_FILES = {"project.json", "blocks.json", "assets/catalog.json", ".gitattributes"}
 PROJECT_DIRS = {"assets", "assets/originals", "assets/optimized", "sources"}
 
@@ -167,6 +178,12 @@ def image_name(name: str):
     return name
 
 
+def asset_name(name: str):
+    name = component(name)
+    require(Path(name).suffix.lower() in ASSETS, f"{name} · нужен PNG, JPG, GIF, MP3, WAV, GLB или FBX")
+    return name
+
+
 def project_file(path: str) -> str:
     if path in PROJECT_FILES:
         return path
@@ -186,7 +203,8 @@ def project_file(path: str) -> str:
             "Путь не входит в презентацию",
             "path",
         )
-        image_name(parts[2])
+        # Audio and 3D models transfer as the original stream, without a second file.
+        (image_name if parts[1] == "optimized" else asset_name)(parts[2])
     return "/".join(parts)
 
 

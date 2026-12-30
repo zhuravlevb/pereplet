@@ -16,6 +16,7 @@ from .paths import (
     MAX_FILE,
     MAX_ITEMS,
     MAX_PROJECT,
+    ORIGINAL_ATTRIBUTES,
     Problem,
     case_check,
     digest,
@@ -175,7 +176,9 @@ def check_files(files: dict[str, bytes]):
         len(files) <= MAX_ITEMS and sum(map(len, files.values())) <= MAX_PROJECT, "Превышен размер проекта"
     )
     require(
-        files.get(".gitattributes") == ATTRIBUTES, "Изменён служебный файл .gitattributes", "unsafe_git"
+        files.get(".gitattributes") in (ATTRIBUTES, ORIGINAL_ATTRIBUTES),
+        "Изменён служебный файл .gitattributes",
+        "unsafe_git",
     )
     case_check(files)
     for name, data in files.items():

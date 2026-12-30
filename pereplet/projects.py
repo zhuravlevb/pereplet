@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import mimetypes
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -21,6 +20,7 @@ from .paths import (
     Library,
     Problem,
     as_json,
+    asset_name,
     check_root,
     digest,
     image_name,
@@ -107,12 +107,13 @@ class Studio:
                         report = model.validate(snap.files)
                         thumb = meta.get("cover") or next(
                             (
-                                b["files"][0]
+                                name
                                 for b in blocks
                                 if isinstance(b.get("files"), list)
-                                and b["files"]
-                                and isinstance(b["files"][0], str)
-                                and media.ORIGINAL + b["files"][0] in snap.files
+                                for name in b["files"]
+                                if isinstance(name, str)
+                                and media.is_image(name)
+                                and media.ORIGINAL + name in snap.files
                             ),
                             None,
                         )
@@ -210,7 +211,7 @@ class Studio:
             appearance.jpeg(cover, assets[cover], transport=False)
         if assets:
             for name, data in assets.items():
-                files[media.ORIGINAL + image_name(name)] = data
+                files[media.ORIGINAL + asset_name(name)] = data
             media.register(files, list(assets), received=received)
         for name, data in (sources or {}).items():
             files["sources/" + name] = data
@@ -263,7 +264,7 @@ class Studio:
             return {**snap.status(), "path": self.library(lid).host_path(pid)}
 
     def file(self, lid, pid, name, version=None, *, optimized=True, revision=None):
-        name = image_name(name)
+        name = asset_name(name)
         with self.project(lid, pid) as h:
             if version:
                 files = h.read_version(version)
@@ -272,14 +273,14 @@ class Studio:
                 if revision:
                     snap.expect(revision)
                 files = snap.files
-            key = (media.COPY if optimized else media.ORIGINAL) + name
-            require(key in files, f"Нет изображения {name}", "missing_media", 404)
+            key = media.transport_file(name) if optimized else media.ORIGINAL + name
+            require(key in files, f"Нет файла {name}", "missing_media", 404)
             if optimized:
                 report = media.describe(files, [name])[0]
                 require("error" not in report, report.get("error", ""), "stale_media", 409)
             else:
-                media.inspect_image(name, files[key], transport=False)
-            return files[key], mimetypes.guess_type(name)[0]
+                report = media.inspect_asset(name, files[key], transport=False)
+            return files[key], report["mime"]
 
     def update(
         self,
@@ -334,7 +335,7 @@ class Studio:
                 files["blocks.json"] = as_json(model.with_ids(blocks))
             if assets:
                 for name, data in assets.items():
-                    name = image_name(name)
+                    name = asset_name(name)
                     original = media.ORIGINAL + name
                     if name == original_cover or name == meta.get("cover"):
                         require(
