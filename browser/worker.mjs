@@ -23,7 +23,7 @@ export function installedBrowser(env = process.env, platform = process.platform)
             ].map((x) => path.join(base, x)),
           )
       : platform === 'darwin'
-        ? ['/Applications', path.join(env.HOME, 'Applications')].flatMap((base) =>
+        ? ['/Applications', ...(env.HOME ? [path.join(env.HOME, 'Applications')] : [])].flatMap((base) =>
             ['Google Chrome', 'Microsoft Edge', 'Chromium'].map((n) =>
               path.join(base, n + '.app/Contents/MacOS', n),
             ),

@@ -124,6 +124,7 @@ test('explicit installed browser must be a real, absolute path', (t) => {
   const exe = path.join(dir, 'Мой браузер')
   writeFileSync(exe, '')
   assert.equal(installedBrowser({ PEREPLET_CHROMIUM: exe }), exe)
+  assert.equal(installedBrowser({ PEREPLET_CHROMIUM: exe }, 'darwin'), exe)
   assert.equal(installedBrowser({ PEREPLET_CHROMIUM: 'relative' }), undefined)
   assert.equal(installedBrowser({ PEREPLET_CHROMIUM: dir }), undefined)
 })

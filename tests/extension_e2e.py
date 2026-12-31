@@ -354,11 +354,20 @@ def test_ui(page, service, settings):
         cdp.send("DOM.enable")
         cdp.send("CSS.enable")
         root = cdp.send("DOM.getDocument")["root"]["nodeId"]
+        mac = page.evaluate("navigator.platform.startsWith('Mac')")
         for selector in (".brand", ".hero h1"):
             nid = cdp.send("DOM.querySelector", {"nodeId": root, "selector": selector})["nodeId"]
             fonts = cdp.send("CSS.getPlatformFontsForNode", {"nodeId": nid})["fonts"]
             print("Rendered fonts", selector, fonts, flush=True)
-            assert any(row["isCustomFont"] and "Inter" in row["familyName"] for row in fonts)
+            if mac:
+                # Only the app chrome uses the system font on macOS. The
+                # presentation itself must still render Inter on every platform.
+                assert page.locator(selector).evaluate(
+                    "el => getComputedStyle(el).fontFamily.startsWith('system-ui')"
+                )
+                assert any(not row["isCustomFont"] and row["glyphCount"] for row in fonts)
+            else:
+                assert any(row["isCustomFont"] and "Inter" in row["familyName"] for row in fonts)
         assert page.locator("svg.lucide").count() > 6
         primary = page.locator(".primary").first
         accent(primary)
