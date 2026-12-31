@@ -100,7 +100,7 @@ export const labels = (key) =>
     draft: t('Черновик', 'Draft'),
     open: t('Открыть', 'Open'),
     push: t('Создать черновик', 'Create draft'),
-    pull: t('Сохранить в Pereplet', 'Save to Pereplet'),
+    pull: t('Импортировать в Pereplet', 'Import into Pereplet'),
     sync: t('Сверить изменения', 'Compare changes'),
     local: t('В Pereplet', 'In Pereplet'),
     remote: t('В редакторе', 'In editor'),

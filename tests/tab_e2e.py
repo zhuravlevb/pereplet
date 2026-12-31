@@ -314,10 +314,10 @@ def scenario(tab, service, settings):
             flush=True,
         )
         btn("Библиотека").click()
-        btn("Сохранить в Pereplet").click()
+        btn("Импортировать в Pereplet").click()
         btn("Проверить перед сохранением").click()
-        expect(btn("Сохранить в Pereplet")).to_be_enabled()
-        btn("Сохранить в Pereplet").click()
+        expect(btn("Импортировать в Pereplet")).to_be_enabled()
+        btn("Импортировать в Pereplet").click()
         finished()
         reverse = next(j for j in service.journal.jobs() if j["kind"] == "pull")
         assert reverse["project"] != doc["project_id"]

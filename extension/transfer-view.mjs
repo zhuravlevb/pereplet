@@ -506,7 +506,7 @@ function selection(m) {
     await preparePlan()
   }
   return html`<article class="surface-pane flow-step transfer-main">
-    <h1 tabindex="-1">${pull ? t('Сохранить в Pereplet', 'Save to Pereplet') : t('Куда перенести презентацию?', 'Where should the presentation go?')}</h1>
+    <h1 tabindex="-1">${pull ? l('pull') : t('Куда перенести презентацию?', 'Where should the presentation go?')}</h1>
     <div class="fields" ?inert=${m.checking}>
       <div class="segmented" role="group" aria-label=${pull ? t('Источник', 'Source') : t('Куда перенести', 'Destination')}>
         ${['hse', 'model'].map(

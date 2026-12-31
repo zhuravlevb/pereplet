@@ -7,6 +7,7 @@ test('Русские и английские подсказки указываю
   globalThis.document = { documentElement: {} }
   try {
     setLanguage('ru')
+    assert.equal(labels('pull'), 'Импортировать в Pereplet')
     assert.deepEqual([1, 2, 5, 11, 12, 21, 22, 111].map(count), [
       '1 блок',
       '2 блока',
@@ -20,6 +21,7 @@ test('Русские и английские подсказки указываю
     assert.match(explain('uncertainUpload'), /Проверьте/)
     assert.equal(explain({ message: 'invalid', detail: 'Проверьте project.json' }), 'Проверьте project.json')
     setLanguage('en')
+    assert.equal(labels('pull'), 'Import into Pereplet')
     assert.equal(blockLabel('text'), 'Text')
     assert.equal(labels('appearance'), 'Appearance')
     assert.equal(count(2), '2 blocks')

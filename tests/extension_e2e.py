@@ -644,9 +644,9 @@ def test_ui(page, service, settings):
         expect(page.locator(".log").first).to_contain_text("Навигация для книжной ярмарки")
         expect(page.locator(".log")).to_have_count(2)
         shot("14-journal")
-        btn("Сохранить в Pereplet").click()
+        btn("Импортировать в Pereplet").click()
         btn("Проверить перед сохранением").click()
-        btn("Сохранить в Pereplet").click()
+        btn("Импортировать в Pereplet").click()
         btn("Открыть в Pereplet").wait_for(timeout=90000)
         assert len(service.journal.jobs()) == 3
         assert all(j["state"] == "done" for j in service.journal.jobs())
