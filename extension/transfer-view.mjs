@@ -102,10 +102,7 @@ export function bindingChanged() {
   if (s.running || m?.mode !== 'hse' || m.step === 'run') return
   if (m.step === 'resume') {
     m.confirmRemove = false
-    m.error = t(
-      'Вкладка редактора изменилась. Вернитесь в журнал и снова проверьте черновик.',
-      'The editor tab has changed. Return to Activity and check the draft again.',
-    )
+    m.error = 'resumeTabChanged'
     return
   }
   switchTarget('hse')
@@ -182,7 +179,9 @@ async function preparePlan() {
     if (m.mode === 'model' && m.kind === 'push' && !m.selected) m.selected = uid()
     m.editor = getEditor(m.mode, m.selected)
     const common =
-      m.kind === 'sync' ? s.links.find((item) => item.target === keyOf(m.mode, m.selected))?.common : null
+      m.kind === 'sync'
+        ? linkedDrafts(s, m.mode).find((item) => item.target === keyOf(m.mode, m.selected))?.common
+        : null
     const plan = await planTransfer({
       editor: m.editor,
       local: m.doc,
@@ -209,8 +208,9 @@ async function preparePlan() {
     m.step = 'review'
     if (entering) toast('')
   } catch (e) {
-    m.error = explain(e)
-    if (m === s.transfer) requestAnimationFrame(() => document.querySelector('.check-error')?.focus())
+    if (m !== s.transfer) return
+    m.error = e
+    requestAnimationFrame(() => document.querySelector('.check-error')?.focus())
   } finally {
     m.checking = false
   }
@@ -387,12 +387,12 @@ function draftSource(m, linked) {
       mismatch
         ? notice(
             t(
-              'Эта работа не связана с презентацией. Выберите связанный черновик или укажите «Новый черновик».',
-              'This draft is not linked to the presentation. Select the linked draft or choose New draft.',
+              'Откройте связанный с презентацией черновик и нажмите значок Pereplet.',
+              'Open the draft linked to this presentation and click the Pereplet icon.',
             ),
             'warn',
           )
-        : m.kind === 'push'
+        : m.kind === 'push' && m.error?.message !== 'notEmpty'
           ? html`<p>${t(
               'Проверьте, что черновик пуст и название совпадает с названием презентации.',
               'Check that the draft is empty and its title matches the presentation.',
@@ -409,9 +409,11 @@ function draftSource(m, linked) {
     </details>
   </div>`
 }
-const checkError = (m) =>
+const checkError = (m, message) =>
   m.error
-    ? html`<div class="check-error" tabindex="-1" role="alert">${notice(m.error, 'warn')}</div>`
+    ? html`<div class="check-error" tabindex="-1" role="alert">
+        ${notice(message ?? explain(m.error), 'warn')}
+      </div>`
     : nothing
 function transferOptions(m) {
   if (m.kind === 'pull')
@@ -457,15 +459,36 @@ function selection(m) {
   const pull = m.kind === 'pull'
   const sync = m.kind === 'sync'
   const available = !!m.selected || (model && m.kind === 'push')
-  const matched = !sync || linked.some((item) => item.target === keyOf(m.mode, m.selected))
-  const valid = pull ? !!m.library : m.doc.validation.valid && !m.doc.changed.length
-  const review = pull
-    ? t('Проверить перед сохранением', 'Review before saving')
-    : sync
-      ? l('sync')
-      : model
-        ? t('Проверить перенос', 'Review transfer')
-        : t('Проверить черновик', 'Check draft')
+  const matched = linked.some((item) => item.target === keyOf(m.mode, m.selected))
+  const occupied = !model && m.kind === 'push' && m.error?.message === 'notEmpty'
+  const compare = occupied && matched
+  const olderVersion = compare && m.doc.version && m.doc.version !== s.doc.head
+  const source = compare ? s.doc : m.doc
+  const valid = pull ? !!m.library : source.validation.valid && !source.changed.length
+  const warning = olderVersion
+    ? t(
+        'В черновике уже есть блоки. Сверить можно только последнюю версию. Для переноса выбранной версии откройте пустой черновик.',
+        'This draft already has blocks. You can compare it with the latest version only. To transfer the selected version, open an empty draft.',
+      )
+    : compare
+      ? t(
+          'В черновике уже есть блоки. Можно сверить их с этой презентацией.',
+          'This draft already has blocks. You can compare them with this presentation.',
+        )
+      : undefined
+  function reviewLabel() {
+    if (m.checking) return t('Проверяем…', 'Checking…')
+    if (pull) return t('Проверить перед сохранением', 'Review before saving')
+    if (olderVersion) return t('Сверить последнюю версию', 'Compare latest version')
+    if (sync || compare) return l('sync')
+    return model ? t('Проверить перенос', 'Review transfer') : t('Проверить черновик', 'Check draft')
+  }
+  async function checkDraft() {
+    if (m !== s.transfer) return
+    // Reuse the normal sync review, including the latest version and fresh consent.
+    if (compare) switchTarget('hse', 'sync', m.selected)
+    await preparePlan()
+  }
   return html`<article class="surface-pane flow-step transfer-main">
     <h1 tabindex="-1">${pull ? t('Сохранить в Pereplet', 'Save to Pereplet') : t('Куда перенести презентацию?', 'Where should the presentation go?')}</h1>
     <div class="fields" ?inert=${m.checking}>
@@ -499,15 +522,28 @@ function selection(m) {
       ${m.doc?.validation.issues.map((i) => notice((i.block !== undefined ? i.block + 1 + ' · ' : '') + t(i.message, explain(i.code)), 'warn'))}
       ${m.doc?.changed.length ? notice(l('dirty'), 'warn') : nothing}
     </div>
-    ${checkError(m)}
+    ${checkError(m, warning)}
     ${
-      available && matched
+      available && (!sync || matched)
         ? html`<div class="stack send-actions">
-      <small>${t(
-        'На следующем шаге вы увидите список изменений. Пока ничего не сохранится.',
-        'Review the changes on the next step before you confirm.',
-      )}</small>
-      ${btn('arrow-right', m.checking ? t('Проверяем…', 'Checking…') : review, () => act(preparePlan), 'primary transfer-now', !valid || m.checking)}
+      <small>${
+        occupied && !matched
+          ? t(
+              'Если перенос прервался, проверьте его в «Журнале».',
+              'If a transfer was interrupted, check Activity.',
+            )
+          : t(
+              'На следующем шаге вы увидите список изменений. Пока ничего не сохранится.',
+              'Review the changes on the next step before you confirm.',
+            )
+      }</small>
+      ${btn(
+        compare ? 'arrow-left-right' : 'arrow-right',
+        reviewLabel(),
+        () => act(checkDraft),
+        'primary transfer-now',
+        !valid || m.checking,
+      )}
     </div>`
         : nothing
     }
@@ -789,7 +825,7 @@ async function run(m) {
       await execute(job, { ...io, confirmRemove: m.confirmRemove === true })
     })
   } catch (e) {
-    m.error = explain(e)
+    m.error = e
   } finally {
     s.running = false
     m.applying = false

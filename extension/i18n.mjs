@@ -253,6 +253,10 @@ export function explain(err) {
       'Нажмите значок Pereplet во вкладке HSE Design и проверьте проект ещё раз.',
       'Click Pereplet on the HSE Design tab and check the project again.',
     ),
+    resumeTabChanged: t(
+      'Вкладка редактора изменилась. Вернитесь в журнал и снова проверьте черновик.',
+      'The editor tab has changed. Return to Activity and check the draft again.',
+    ),
     missing: t('Работа не найдена. Обновите библиотеку.', 'Project not found. Refresh the library.'),
     noFolder: t('Подключите папку библиотеки в настройках.', 'Connect a library folder in Settings.'),
     secret: t(
@@ -260,8 +264,8 @@ export function explain(err) {
       'A file or Git commit may contain an access key. Check before sharing.',
     ),
     notEmpty: t(
-      'В черновике уже есть блоки. Выберите пустой или нажмите «Сверить изменения» для связанной работы.',
-      'This draft already has blocks. Choose an empty draft or use Compare changes for a linked project.',
+      'В черновике уже есть блоки. Без общей версии сверка недоступна. Откройте пустой черновик с тем же названием и нажмите значок Pereplet.',
+      'This draft already has blocks. There’s no common version to compare. Open an empty draft with the same title and click the Pereplet icon.',
     ),
     differentTitle: t(
       'Названия различаются. Скопируйте название из Pereplet в черновик и проверьте ещё раз.',

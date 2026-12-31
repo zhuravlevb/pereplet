@@ -162,6 +162,23 @@ def scenario(tab, service, settings):
         assert editor()["log"] == [] and not service.journal.jobs()
         print("Checked toolbar reselection, closed draft and return without writing", flush=True)
 
+        # Matching titles alone do not link a non-empty draft. The message
+        # must not point at a comparison the author cannot start.
+        tab.evaluate(
+            """() => {
+            const {rows, project} = checkEditor()
+            rows.push({postId: 'existing', longreadId: project.longreadId, position: 0,
+                       style: 'normal', text: 'Текст из редактора', attachments: []})
+        }"""
+        )
+        btn("Проверить черновик").click()
+        warning = page.locator(".check-error")
+        expect(warning).to_contain_text("пустой черновик")
+        expect(warning).not_to_contain_text("Сверить изменения")
+        expect(btn("Сверить изменения")).to_have_count(0)
+        assert editor()["log"] == [] and not service.journal.jobs()
+        tab.evaluate("checkEditor().rows.pop()")
+
         # No browser sign-in, site requests or real profiles. Retry from the
         # same panel and verify each denial comes before the first upload.
         def blocked(reason):
@@ -237,6 +254,15 @@ def scenario(tab, service, settings):
         expect(page.locator("body")).not_to_have_attribute("aria-busy", "true", timeout=20000)
         assert service.get("works", doc["project_id"])["blocks"][0]["type"] == "image"
         btn("Перенести").click()
+        # A linked draft checked in New draft mode can go straight to
+        # comparison. It must still require review and removal consent.
+        action = page.get_by_role("combobox", name="Действие")
+        expect(action).to_have_value("sync")
+        action.select_option("push")
+        btn("Проверить черновик").click()
+        expect(warning).to_contain_text("уже есть блоки")
+        expect(btn("Сверить изменения")).to_be_enabled()
+        assert editor()["log"] == saved["log"]
         btn("Сверить изменения").click()
         consent = page.get_by_role("checkbox", name="Подтверждаю удаление из черновика")
         expect(page.locator(".review-details .op-list")).to_contain_text("1. Цитата, Лапки")
@@ -246,6 +272,8 @@ def scenario(tab, service, settings):
         consent.check()
         expect(btn("Применить изменения")).to_be_enabled()
         btn("Назад").click()
+        expect(action).to_have_value("sync")
+        expect(warning).to_have_count(0)
         btn("Сверить изменения").click()
         expect(consent).not_to_be_checked()
         expect(btn("Применить изменения")).to_be_disabled()

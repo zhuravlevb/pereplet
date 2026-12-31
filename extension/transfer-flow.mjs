@@ -1,13 +1,12 @@
 // UI defaults only. The editor still checks the active tab and the transfer
 // planner still verifies the selected draft before presenting any changes.
-export function linkedDrafts({ links, models }, mode) {
+export function linkedDrafts({ links, models, binding }, mode) {
   return links.filter(({ target, common }) => {
     const [source, id] = target.split(':')
-    return (
-      !common.partial &&
-      (!mode || mode === source) &&
-      (source === 'hse' || models.some((item) => item.id === id))
-    )
+    if (!common?.doc || common.partial || (mode && mode !== source)) return false
+    // A previous transfer into another draft cannot enable comparison here.
+    if (source === 'hse') return !binding || binding.id === id
+    return source === 'model' && models.some((item) => item.id === id)
   })
 }
 
@@ -18,8 +17,7 @@ export function targetChoice(state, { mode, kind, selected } = {}) {
   const linked = linkedDrafts(state, mode)
   if (mode === 'hse') {
     selected = binding?.id
-    const matched = linked.some(({ target }) => !selected || target === 'hse:' + selected)
-    return { mode, selected, kind: kind || (matched ? 'sync' : 'push') }
+    return { mode, selected, kind: kind || (linked.length ? 'sync' : 'push') }
   }
   kind ||= linked.length ? 'sync' : 'push'
   const available =
