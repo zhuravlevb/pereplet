@@ -189,7 +189,7 @@ export function exportArchive(doc) {
     },
   )
 }
-export function cardMenu(doc) {
+export function cardMenu(doc, refresh) {
   const key = doc.library_id + '-' + doc.project_id
   const name = doc.meta?.title || doc.title
   return popover(
@@ -199,6 +199,7 @@ export function cardMenu(doc) {
       ${
         !doc.error
           ? html`
+        ${refresh ? btn('refresh-cw', l('refresh'), refresh) : nothing}
         ${btn('pencil', l('rename'), () => rename(doc))}
         ${btn('files', l('duplicate'), () => rename(doc, true))}
         ${btn('file-archive', l('export'), () => exportArchive(doc))}`

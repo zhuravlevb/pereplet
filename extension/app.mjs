@@ -13,7 +13,6 @@ import {
   toast,
   back,
   notice,
-  pathDialog,
   clipboard,
   closeMenus,
   release,
@@ -23,7 +22,15 @@ import {
 } from './ui.mjs'
 import { setLanguage, explain } from './i18n.mjs'
 import { library, libraryView } from './library.mjs'
-import { projectView, saveChanges, openProject, changePage } from './project.mjs'
+import {
+  projectView,
+  projectLabel,
+  projectAction,
+  saveChanges,
+  openProject,
+  changePage,
+  closeComparison,
+} from './project.mjs'
 import { activityView, transferView, prepareTransfer, pull, journal } from './transfer-view.mjs'
 
 const root = document.getElementById('app')
@@ -256,18 +263,26 @@ function settingsView() {
 function header() {
   const isDark = document.documentElement.dataset.theme === 'dark'
   const inSettings = s.view === 'settings'
+  const inProject = s.view === 'project'
+  const inTransfer = inProject && s.page === 'transfer'
   return html`<header class="topbar"><div class="container row">
     ${
       inSettings
         ? back(settingsOrigin.view === 'library' && s.ready ? l('library') : l('back'), closeSettings)
-        : html`<button class="brand" type="button" @click=${home} ?disabled=${s.running}>
+        : inTransfer
+          ? btn('arrow-left', l('preview'), () => act(() => changePage('preview')), 'quiet back', s.running)
+          : inProject
+            ? projectLabel()
+            : html`<button class="brand" type="button" @click=${home} ?disabled=${s.running}>
       <img src="./icon48.png" width="28" height="28" alt="">Pereplet</button>`
     }
     <nav class="row">
       ${
-        s.ready && !inSettings && s.view !== 'journal'
-          ? btn('history', l('journal'), journal, 'journal-link quiet', s.running)
-          : nothing
+        inProject && !inTransfer
+          ? projectAction()
+          : s.ready && !inSettings && s.view !== 'journal'
+            ? btn('history', l('journal'), journal, 'journal-link quiet', s.running)
+            : nothing
       }
       ${
         !inSettings
@@ -304,7 +319,6 @@ Object.assign(nav, {
   settings,
   journal,
   saveChanges,
-  path: pathDialog,
   open: openProject,
   changePage,
   transferView,
@@ -334,6 +348,10 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (document.querySelector('[popover]:popover-open')) return
     if (s.view === 'settings') return closeSettings()
+    if (s.view === 'project' && s.page !== 'preview') {
+      if (s.page === 'versions' && s.compare) return closeComparison()
+      return act(() => changePage('preview'))
+    }
     if (s.view !== 'library' || s.trash) home()
   }
   if (e.key === '/' && s.view === 'library' && !e.target.matches('input,textarea')) {

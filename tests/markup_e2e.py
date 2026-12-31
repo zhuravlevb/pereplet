@@ -107,7 +107,7 @@ def scenario(page, service, settings):
         btn("Типограф").click()
         expect(modal.get_by_text("Текст уже набран правильно.")).to_be_visible()
         btn("Готово").click()
-        btn("Перенос").click()
+        btn("Перенести").click()
         checkbox = page.get_by_role("checkbox", name="Расставить кавычки, тире и неразрывные пробелы")
         expect(checkbox).to_be_checked()
         checkbox.uncheck()

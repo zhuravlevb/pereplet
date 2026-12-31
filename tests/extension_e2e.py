@@ -479,7 +479,8 @@ def test_ui(page, service, settings):
         expect(page.locator(".version")).to_have_count(2)
         btn("Тёмная").click()
         accent(page.locator(".version.selected"), dark=True)
-        accent(page.locator(".tabs .selected"), dark=True)
+        expect(btn("Превью")).to_be_visible()
+        expect(btn("Перенести")).to_have_count(0)
         page.mouse.move(0, 0)
         shot("09-versions-dark")
         btn("Сравнить").click()
@@ -569,7 +570,7 @@ def test_ui(page, service, settings):
         expect(page.locator("pereplet-preview figcaption").first).to_have_text(
             "Подпись из библиотеки", timeout=18000
         )
-        btn("Перенос").click()
+        btn("Перенести").click()
         btn("Сверить изменения").click()
         expect(page.locator(".conflict .decision")).to_have_count(2)
         expect(page.locator(".conflict .decision img")).to_have_count(2)
@@ -601,7 +602,7 @@ def test_ui(page, service, settings):
         assert next(
             a["source"] for a in current["validation"]["assets"] if a["name"] == restored_name
         ) == next(a["copy"] for a in previous["validation"]["assets"] if a["name"] == "field.png")
-        btn("Перенос").click()
+        btn("Перенести").click()
         btn("Сверить изменения").click()
         page.get_by_text("Версии совпадают. Изменений нет.").wait_for()
         expect(btn("Применить изменения")).to_be_disabled()

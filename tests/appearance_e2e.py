@@ -171,7 +171,7 @@ def scenario(page, service, settings):
         assert service.get(*project)["head"] == after["head"]
         assert service.get(*project)["meta"]["background"] == "#153428"
         assert len(service.versions(*project)) == 2
-        btn("Перенос").click()
+        btn("Перенести").click()
         expect(page.locator(".manual-appearance")).to_contain_text("#153428")
         expect(page.locator(".manual-appearance .swatch rect")).to_have_css("fill", "rgb(21, 52, 40)")
         btn("Скопировать цвет").click()
@@ -186,6 +186,7 @@ def scenario(page, service, settings):
             downloaded.value.path().read_bytes() == service.file(*project, poster.name, before["head"])[0]
         )
         assert not service.journal.jobs()
+        btn("Превью").click()
         btn("Версии").click()
         btn("Сравнить").click()
         diff = page.locator(".paper-diff")

@@ -140,7 +140,7 @@ option {color:var(--ink);background:var(--surface)}
 .container {width:100%;max-width:var(--content);padding-inline:var(--gutter);margin:0 auto}
 .topbar {height:var(--bar);border-bottom:1px solid var(--line)}
 .topbar>.row {height:100%;justify-content:space-between}
-.topbar nav {gap:4px}
+.topbar nav {gap:4px;flex-shrink:0}
 .brand {font-size:26px;font-weight:500;letter-spacing:-.068em;padding-inline:0;line-height:1}
 .brand:hover:not(:disabled) {background:transparent}
 .brand img {border-radius:7px}
@@ -269,14 +269,15 @@ dialog::backdrop {background:var(--scrim)}
 .toast.bad svg {color:inherit}
 
 .project {--gutter:clamp(16px,2.4vw,48px)}
-.project-heading,.tabs,.viewbar,.doc-label,.line,.line-buttons,.version,.metrics,.segmented,.command {display:flex;align-items:center}
-.project-heading {justify-content:space-between;gap:24px;padding-block:28px;flex-wrap:wrap}
-.doc-label {gap:16px;min-width:0;flex:1}
-.doc-label h1 {font-size:clamp(23px,2.15vw,36px);line-height:1.12;letter-spacing:-.055em;text-wrap:pretty}
-.doc-label .muted {margin-top:4px}
-.tabs {gap:4px;background:var(--surface);padding:4px;border-radius:calc(var(--control) + 4px);--button:38px;--icon:18px}
-.tabs button {font-size:14px;min-height:36px}
-.tabs .icon {border-left:1px solid var(--line);border-radius:0 var(--control) var(--control) 0}
+.viewbar,.doc-label,.line,.line-buttons,.version,.metrics,.segmented,.command {display:flex;align-items:center}
+.project {padding-top:20px}
+.doc-label {flex:1;min-width:0;gap:8px}
+.doc-label h1 {font-size:clamp(20px,1.65vw,26px);font-weight:450;line-height:1.16;letter-spacing:-.043em;
+    min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.doc-label .go-home {margin-left:-8px;margin-right:4px}
+.doc-label .saved {gap:4px;--icon:16px;flex-shrink:0}
+.doc-label .saved svg {color:var(--green)}
+.version-action {font-size:14px}
 .workspace {display:grid;grid-template-columns:100%;align-items:start;gap:var(--gap)}
 .workspace.has-outline {grid-template-columns:clamp(275px,22vw,375px) minmax(0,1fr)}
 .outline,.surface-pane {display:flex;flex-direction:column;min-width:0;border-radius:var(--radius);background:var(--surface)}
@@ -312,6 +313,11 @@ dialog::backdrop {background:var(--scrim)}
 button.transfer-now {min-height:52px;font-weight:500;font-size:17px;gap:12px;padding:12px 20px}
 .structure .transfer-now,.canvas>.transfer-now,.transfer-main .transfer-now {width:100%;justify-content:center;text-align:center}
 .canvas>.transfer-now {margin-bottom:var(--gap)}
+@media(min-width:811px) {
+  .canvas:has(>.transfer-now) {display:grid;grid-template-columns:minmax(0,1fr) max-content;column-gap:var(--gap)}
+  .canvas>.transfer-now {min-height:50px;min-width:174px}
+  .canvas>.paper-scroll {grid-column:1/-1}
+}
 .transfer-main .send-actions {max-width:540px;gap:12px}
 .send-actions small {line-height:1.45}
 .draft-title {font-size:20px;line-height:1.22;overflow-wrap:anywhere}
@@ -333,7 +339,7 @@ button.transfer-now {min-height:52px;font-weight:500;font-size:17px;gap:12px;pad
 @media(min-width:601px) {
   .viewbar:has(>.zoom) {display:grid;grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr)}
 }
-.appearance-open {padding-inline:8px}
+.paper-action {padding-inline:8px;--icon:18px}
 .paper-sample {border:1px solid var(--line);border-radius:var(--control);overflow:hidden}
 .paper-diff .paper-sample {padding:12px;min-height:180px}
 .paper-diff img {width:auto;display:block;max-width:100%;height:160px;object-fit:contain}
@@ -344,9 +350,9 @@ button.transfer-now {min-height:52px;font-weight:500;font-size:17px;gap:12px;pad
 .color-row input[name="background"] {font-variant-numeric:tabular-nums}
 .color-row button {flex:none}
 .swatch {display:inline-block;width:18px;height:18px;flex:none;border-radius:4px;border:1px solid var(--stroke)}
-@media(max-width:980px) {
-  .appearance-open {width:var(--button);padding-inline:0}
-  .appearance-open span {display:none}
+@media(max-width:1179px) {
+  .paper-action {width:var(--button);padding-inline:0}
+  .paper-action span {display:none}
 }
 @media(max-width:375px) {
   .viewbar {gap:2px}
@@ -355,12 +361,12 @@ button.transfer-now {min-height:52px;font-weight:500;font-size:17px;gap:12px;pad
 }
 .paper-scroll {min-width:0;overflow:auto}
 .sheet {margin:0 auto;width:100%;max-width:1180px;background:var(--preview-paper);color:var(--preview-ink);border-radius:var(--radius);overflow:hidden}
-.first-block {color:var(--preview-ink);background:var(--preview-paper);min-height:240px;padding:52px;justify-items:start;align-content:center}
+.first-block {min-height:200px;justify-items:center;align-content:center;gap:16px;text-align:center;color:var(--ink);border-radius:0}
 .first-block p {font-size:21px;max-width:48ch}
-.version {min-height:114px;padding:16px;gap:16px;text-align:left;justify-content:flex-start;overflow:hidden}
+.version {min-height:78px;padding:12px;gap:12px;text-align:left;justify-content:flex-start;overflow:hidden}
 .version strong,.version small {display:block;min-width:0;overflow-wrap:anywhere;color:inherit}
 .version small {margin-top:4px;font-size:12px}
-.version .v-num {font-size:54px;font-weight:400;line-height:1;letter-spacing:-.075em;min-width:44px}
+.version .v-num {font-size:28px;font-weight:400;line-height:1;letter-spacing:-.055em;min-width:28px}
 .version:not(.selected) .v-num {color:var(--sub)}
 .version:not(.selected) small {color:var(--sub)}
 .narrow-only,.change .split .narrow-only {display:none}
@@ -451,9 +457,7 @@ progress.full::-webkit-progress-value {border-radius:9px}
 .log-list .row {justify-content:space-between;gap:12px;padding:8px 0;font-size:13px;border-top:1px solid var(--line)}
 
 @media(max-width:1120px) {
-  .project-heading {gap:16px}
-  .doc-label {flex-basis:100%}
-  .tabs {max-width:100%}
+  .doc-label .saved {display:none}
   .config-row {flex-wrap:wrap}
   .grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))}
   .transfer-grid,.activity-grid {grid-template-columns:minmax(0,1.55fr) minmax(290px,1fr)}
@@ -473,9 +477,6 @@ progress.full::-webkit-progress-value {border-radius:9px}
   .workspace .outline.structure {max-height:75dvh}
   .workspace:not(.history) .outline {order:0}
   .outline .line .line-buttons {visibility:visible}
-  .timeline .version {min-height:80px}
-  .timeline .version .v-num {font-size:38px}
-  .project-heading {padding-block:20px}
   .viewbar {top:2px}
   .transfer-main {min-height:340px}
   .transfer-main .send-actions {max-width:none}
@@ -515,11 +516,16 @@ progress.full::-webkit-progress-value {border-radius:9px}
   .key-form {flex-wrap:wrap}
   .key-form label {width:100%}
   .key-form button {width:100%}
-  .doc-label {gap:8px}
-  .doc-label h1 {font-size:22px}
-  .tabs {--button:34px;gap:4px;width:100%;justify-content:space-between}
-  .tabs button:not(.icon) {font-size:13px;flex:auto;padding-inline:8px}
-  .tabs button:not(.icon) svg {display:none}
+  .topbar:has(.doc-label) {height:auto}
+  .topbar:has(.doc-label)>.row {min-height:var(--bar);padding-block:8px;gap:4px}
+  .topbar:has(.doc-label) nav .icon:not(.settings-link) {display:none}
+  .doc-label {gap:2px}
+  .doc-label h1 {font-size:16px;line-height:1.2;white-space:normal;overflow-wrap:anywhere;letter-spacing:-.032em;
+    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+  .doc-label .go-home {margin-right:0}
+  .version-action {font-size:13px}
+  .version-action svg {display:none}
+  .project {padding-top:12px}
   .segmented {width:100%;font-size:13px}
   .segmented button {flex-grow:1;padding-inline:8px}
   .config-row {gap:12px}
@@ -547,7 +553,6 @@ progress.full::-webkit-progress-value {border-radius:9px}
   .card {min-height:78cqw}
   .thumb,.thumb img {max-height:33vw}
   .topbar .journal-link {font-size:13px}
-  .tabs button:not(.icon) {padding:8px}
   .hero-actions {flex-wrap:wrap}
 }
 @media(max-height:500px) {
