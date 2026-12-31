@@ -41,7 +41,7 @@ def inspection_copy(page, name, key):
     """
     folder = SCREENS / "ui"
     folder.mkdir(exist_ok=True)
-    for mask in ("*.woff2", "*.css", "icon32.png"):
+    for mask in ("*.woff2", "*.css", "icon*.png"):
         for path in EXTENSION.glob(mask):
             shutil.copyfile(path, folder / path.name)
     # This audit covers application chrome. Preserve each author's own typography,

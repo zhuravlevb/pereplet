@@ -189,7 +189,7 @@ def scenario(tab, service, settings):
         btn("Перенести").click()
         btn("Сверить изменения").click()
         consent = page.get_by_role("checkbox", name="Подтверждаю удаление из черновика")
-        expect(page.locator("aside .op-list")).to_contain_text("1. Цитата, Лапки")
+        expect(page.locator(".review-details .op-list")).to_contain_text("1. Цитата, Лапки")
         expect(consent).not_to_be_checked()
         expect(btn("Применить изменения")).to_be_disabled()
         expect(page.locator(".review")).to_contain_text("Набросок для каталога.")

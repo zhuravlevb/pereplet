@@ -208,19 +208,18 @@ option {color:var(--ink);background:var(--surface)}
 .menu:popover-open {display:grid}
 .menu button {justify-content:flex-start;font-size:14px;font-weight:400;padding-inline:12px}
 .menu button:focus-visible {outline-offset:-2px}
-.welcome {max-width:calc(570px + 2 * var(--gutter));padding-block:clamp(48px,12vh,146px) 48px}
+.welcome {max-width:calc(570px + 2 * var(--gutter));padding-block:clamp(48px,12vh,144px) 48px}
 .welcome h1 {font-size:clamp(38px,4.5vw,54px);max-width:15ch;line-height:1.04}
-.welcome p {color:var(--sub);margin:18px 0 28px;line-height:1.48;text-wrap:pretty}
+.welcome p {color:var(--sub);margin:20px 0 28px;line-height:1.48;text-wrap:pretty}
 .welcome .wrap {margin-top:8px;gap:0}
 .welcome .quiet {margin-left:-8px;font-size:14px;color:var(--sub);--icon:17px}
 .welcome .wrap .quiet+.quiet {margin-left:4px}
 .offline-options {margin-top:32px;border-top:1px solid var(--line);padding-top:24px}
 .offline-options h2 {font-size:20px;letter-spacing:-.04em}
 .welcome-demo {display:flex;justify-content:flex-start;gap:16px;text-align:left;background:var(--surface);
-      border-radius:var(--radius);width:100%;margin-block:16px 6px;padding:12px 16px 12px 12px}
+      border-radius:var(--radius);width:100%;margin-block:16px 8px;padding:12px 16px 12px 12px}
 .welcome-demo img {width:clamp(64px,18vw,104px);border-radius:4px}
-.welcome-demo small {margin-bottom:5px;font-weight:400}
-.welcome-demo svg {margin-left:auto;color:var(--sub)}
+.welcome-demo small {margin-bottom:4px;font-weight:400}
 .import-choice {justify-content:space-between;flex-wrap:wrap;overflow-wrap:anywhere}
 .import-choice .quiet {font-size:14px}
 .key-form {display:flex;gap:var(--unit);align-items:flex-end}
@@ -389,7 +388,7 @@ summary {cursor:pointer}
 .settings-grid {padding-inline:var(--pad);background:var(--surface);border-radius:var(--radius)}
 .settings-grid .notes {display:flex;flex-direction:column;padding-block:var(--pad)}
 .config-group {border-top:1px solid var(--line)}
-.config-group>summary {display:flex;align-items:center;gap:12px;padding-block:22px;font-weight:500}
+.config-group>summary {display:flex;align-items:center;gap:12px;padding-block:20px;font-weight:500}
 .config-group>summary small {font-weight:400}
 .config-group>summary svg {margin-left:auto;color:var(--sub)}
 .config-group[open]>summary svg {transform:rotate(180deg)}
@@ -413,9 +412,9 @@ summary {cursor:pointer}
 .browser-alternative p {margin:8px 0 12px}
 .move {max-width:calc(700px + 2 * var(--gutter));padding-top:clamp(28px,5vh,60px)}
 .step-list {list-style:none;padding:0;margin:0 0 24px;display:flex;align-items:center;color:var(--sub);font-size:14px}
-.step-list li {display:flex;align-items:center;gap:9px}
+.step-list li {display:flex;align-items:center;gap:8px}
 .step-list li+li {flex:1}
-.step-list li+li::before {content:"";flex:1;height:1px;background:var(--line);margin:0 8px 0 18px}
+.step-list li+li::before {content:"";flex:1;height:1px;background:var(--line);margin:0 8px 0 16px}
 .step-list li span {display:grid;place-items:center;border:1px solid var(--stroke);border-radius:50%;width:26px;height:26px;--icon:16px}
 .step-list [aria-current=step] {color:var(--ink);font-weight:550}
 .step-list [aria-current=step] span {color:var(--bg);background:var(--ink);border-color:var(--ink)}
@@ -423,12 +422,12 @@ summary {cursor:pointer}
 .flow-step {padding:clamp(24px,3vw,40px);gap:24px;overflow-wrap:anywhere}
 .flow-step h1 {font-size:clamp(32px,3vw,40px);line-height:1.08;letter-spacing:-.052em;outline:none}
 .flow-step .segmented {width:100%;font-size:15px}
-.flow-step .segmented button {flex:1}
-.flow-step .fields {gap:22px}
+.flow-step .segmented button {flex:1;align-self:stretch}
+.flow-step .fields {gap:20px}
 .draft-line {justify-content:space-between;gap:16px}
-.draft-line small {margin-top:5px}
+.draft-line small {margin-top:4px}
 .draft-line button {flex:none;font-size:14px;--icon:18px}
-.tab-guide {display:grid;gap:12px;margin:0;padding-left:22px;line-height:1.42}
+.tab-guide {display:grid;gap:12px;margin:0;padding-left:24px;line-height:1.42}
 .tab-guide li {padding-left:4px;text-wrap:pretty}
 .tab-guide li::marker {color:var(--sub)}
 .chosen-tab {font-size:15px;font-weight:500;--icon:18px}
@@ -437,40 +436,43 @@ summary {cursor:pointer}
 .guide-details summary:hover {color:var(--ink)}
 .guide-details .tab-guide {margin-top:12px}
 .flow-details,.review-details>details {border-block:1px solid var(--line);min-width:0}
-.flow-details>summary,.review-details>details>summary {display:flex;align-items:center;gap:10px;padding-block:16px;list-style:none;font-size:15px;font-weight:500}
+.flow-details>summary,.review-details>details>summary {display:flex;align-items:center;gap:8px;padding-block:16px;list-style:none;font-size:15px;font-weight:500}
 .flow-details>summary small {font-weight:400}
 .flow-details>summary svg {margin-left:auto;color:var(--sub)}
 .flow-details[open]>summary svg {transform:rotate(180deg)}
-.flow-details[open],.review-details>details[open] {padding-bottom:18px}
-.flow-details>.fields {padding-top:6px;gap:18px}
+.flow-details[open],.review-details>details[open] {padding-bottom:20px}
+.flow-details>.fields {padding-top:8px;gap:16px}
 .flow-details p {font-size:14px}
 .manual-appearance {font-size:15px;align-items:stretch}
-.manual-appearance h3 {font-size:18px;letter-spacing:-.03em}
+.manual-appearance h2 {font-size:18px;letter-spacing:-.03em}
 .manual-appearance button {font-size:14px;--icon:17px}
 .review-summary .meta-pair {color:var(--sub);font-size:14px}
 .review-summary .route {font-size:15px;font-weight:500;margin-top:8px;--icon:17px}
 .review-summary .route small {font-weight:400}
-.review-details:empty {display:none}
+.review-details:not(:has(details)) {display:none}
 .review-details>details+details {border-top:none}
-.review-details>details:not(.flow-details)>summary::after {content:"";margin:0 6px 4px auto;
+.review-details>details:not(.flow-details)>summary::after {content:"";margin:0 4px 4px auto;
   width:8px;height:8px;border:solid var(--sub);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
 .review-details>details[open]:not(.flow-details)>summary::after {transform:rotate(225deg);margin-bottom:-4px}
-.removal {border-left:3px solid var(--danger);padding-left:16px;gap:12px}
-.removal h3 {color:var(--danger);font-size:19px}
+.removal {border:1px solid var(--danger);padding:16px;gap:12px;border-radius:var(--control)}
+.removal h2 {color:var(--danger);font-size:19px}
 .check-error {outline:none}
 .flow-step .check-error:focus-visible {outline:2px solid var(--danger);outline-offset:3px;border-radius:var(--control)}
 .op-list {list-style:none;padding:0;max-height:42vh;overflow:auto}
 .op-list li {display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:14px;border-bottom:1px solid var(--line);padding:12px 0}
 .op-list li:last-child {border-bottom:none}
 .conflict {gap:12px}
+.conflict h2 {font-size:20px;letter-spacing:-.036em}
 .decision {flex-direction:column;justify-content:flex-start;align-items:stretch;text-align:left;padding:16px;gap:16px;border:1px solid var(--line)}
 .decision span {font-weight:400;overflow-wrap:anywhere;line-height:1.4;white-space:pre-wrap}
 .decision img {width:100%;height:auto;max-height:210px;object-fit:contain;object-position:left center}
-.op-list li>span:last-child {overflow-wrap:anywhere;text-align:right}
+.op-list li>span:last-child {overflow-wrap:anywhere;text-align:right;min-width:0}
+.file-summary .op-list li>span:last-child {flex-shrink:0}
 .progress .appearance-done {color:var(--green);font-size:15px}
 .progress .pause {align-self:flex-start}
 .after-actions {justify-content:center;gap:4px;font-size:14px;--icon:17px}
-.meter .row {justify-content:space-between;flex-wrap:wrap;align-items:baseline;color:var(--sub);gap:12px}
+.meter .row {justify-content:space-between;flex-wrap:wrap;align-items:flex-end;color:var(--sub);gap:12px}
+.meter .stack {gap:4px}
 .meter strong {font-size:clamp(72px,8vw,112px);font-weight:400;letter-spacing:-.08em;line-height:1;color:var(--ink)}
 .meter progress {appearance:none;border:0;width:100%;height:28px;border-radius:6px;overflow:hidden;background:var(--subtle);margin-top:16px}
 progress::-webkit-progress-bar {background:var(--subtle)}
@@ -487,7 +489,7 @@ progress:indeterminate::-webkit-progress-value,progress[value="0"]::-webkit-prog
 .log>.lucide-circle-check {color:var(--green)}
 .log .log-status {text-align:right;font-size:14px}
 .log small,.model-entry small {margin-top:4px;--icon:14px}
-.log small {gap:6px;flex-wrap:wrap}
+.log small {gap:8px;flex-wrap:wrap}
 .test-drafts {margin-top:40px}
 .test-drafts h2 {font-size:26px;letter-spacing:-.043em}
 .test-drafts p {font-size:14px;margin:8px 0 20px}
@@ -570,16 +572,16 @@ progress:indeterminate::-webkit-progress-value,progress[value="0"]::-webkit-prog
   .config-row .segmented {flex-wrap:wrap}
   .config-row .segmented button {padding:8px}
   .surface-pane {gap:16px}
-  .move {padding-top:22px}
+  .move {padding-top:24px}
   .flow-step {padding:20px 16px;gap:20px}
   .flow-step h1 {font-size:29px}
-  .flow-step .fields {gap:18px}
+  .flow-step .fields {gap:16px}
   .flow-step .segmented {font-size:13px}
   .flow-step .segmented button {padding:8px 4px;line-height:1.24}
   .flow-step .transfer-now {font-size:16px;padding-inline:12px}
-  .step-list {font-size:13px;margin-bottom:18px}
-  .step-list li {gap:5px}
-  .step-list li+li::before {margin:0 2px 0 7px}
+  .step-list {font-size:13px;margin-bottom:16px}
+  .step-list li {gap:4px}
+  .step-list li+li::before {margin:0 4px 0 8px}
   .step-list li span {width:22px;height:22px;font-size:12px;--icon:14px}
   .tab-guide {font-size:15px}
   .chosen-tab {flex-wrap:wrap}

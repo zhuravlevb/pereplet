@@ -276,7 +276,7 @@ function handle(doc, i) {
 }
 function outline() {
   const blocks = s.doc.blocks
-  return html`<aside class="outline structure">
+  return html`<div class="outline structure">
     <div class="row aside-title"><h2>${t('Структура', 'Outline')}</h2><span class="muted">${blocks.length}</span></div>
     ${!s.offline && blocks.length > 1 ? html`<span id="grip-help" hidden>${t('Перетащите блок мышью, нажмите на ручку и выберите место или используйте стрелки вверх и вниз.', 'Drag the block, click to choose a position, or use the up and down arrow keys.')}</span>` : nothing}
     <nav aria-label=${t('Блоки презентации', 'Presentation blocks')}>${blocks.map(
@@ -300,7 +300,7 @@ function outline() {
       ${blocks.length ? validation() : nothing}
       ${transferButton()}`
     }
-  </aside>`
+  </div>`
 }
 function transferButton() {
   const doc = s.doc
@@ -450,9 +450,9 @@ function versions() {
   const current = s.shown.version
   const index = s.versions.findIndex((v) => v.sha === current)
   return html`<section class="workspace has-outline history">
-    <aside class="outline">
+    <div class="outline">
       <div class="row aside-title"><h2>${l('versions')}</h2><span class="muted">${s.versions.length}</span></div>
-      <nav class="timeline">${s.versions.map(
+      <nav class="timeline" aria-label=${l('versions')}>${s.versions.map(
         (
           v,
         ) => html`<button type="button" aria-current=${v.sha === current ? 'true' : 'false'} title=${v.sha} class="version ${v.sha === current ? 'selected' : ''}"
@@ -461,7 +461,7 @@ function versions() {
          <span><strong>${v.title}</strong><small>${date(v.date, true)}</small></span>
        </button>`,
       )}</nav>
-    </aside>
+    </div>
     <div class="canvas">
       <div class="row viewbar wrap">
         <h2>${versionLabel(current)}</h2>

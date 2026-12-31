@@ -98,7 +98,15 @@ function switchTarget(mode, kind, selected) {
 }
 export function bindingChanged() {
   const m = s.transfer
-  if (s.running || m?.mode !== 'hse' || !['select', 'review'].includes(m.step)) return
+  if (s.running || m?.mode !== 'hse' || m.step === 'run') return
+  if (m.step === 'resume') {
+    m.confirmRemove = false
+    m.error = t(
+      'Вкладка редактора изменилась. Вернитесь в журнал и снова проверьте черновик.',
+      'The editor tab has changed. Return to Activity and check the draft again.',
+    )
+    return
+  }
   switchTarget('hse')
 }
 function focusStep() {
@@ -110,14 +118,14 @@ function focusStep() {
 export function previousStep() {
   const m = s.transfer
   if (s.running || s.busy || !m) return
-  if (m.step === 'run' && m.plan.job.state === 'done') return nav.home()
+  if (m.step === 'run') return nav.home()
   if (m.step === 'review') {
     Object.assign(m, resetReview())
     nav.render()
     focusStep()
     return
   }
-  if (m.step === 'resume' || m.step === 'run' || m.origin === 'journal') return journal()
+  if (m.step === 'resume' || m.origin === 'journal') return journal()
   if (s.view !== 'project') return nav.home()
   return act(async () => {
     await nav.changePage('preview')
@@ -126,10 +134,7 @@ export function previousStep() {
 }
 export function previousButton() {
   const m = s.transfer
-  if (m.step === 'run' && !s.running)
-    return m.plan.job.state === 'done'
-      ? btn('arrow-left', l('library'), previousStep, 'quiet back')
-      : btn('arrow-left', l('journal'), previousStep, 'quiet back')
+  if (m.step === 'run' && !s.running) return btn('arrow-left', l('library'), previousStep, 'quiet back')
   if (m.step === 'run')
     return html`<span class="row brand"><img src="./icon48.png" width="28" height="28" alt="">Pereplet</span>`
   const label =
@@ -207,7 +212,10 @@ async function preparePlan() {
     if (m !== s.transfer) return
     m.plan = plan
     m.step = 'review'
-    if (entering) focusStep()
+    if (entering) {
+      toast('')
+      focusStep()
+    }
   } catch (e) {
     m.error = explain(e)
     if (m === s.transfer) requestAnimationFrame(() => document.querySelector('.check-error')?.focus())
@@ -258,7 +266,7 @@ function appearanceHelp(m) {
   const helpColor = background && !planned('siteColor') && card?.color !== background
   if (!helpCover && !helpColor) return nothing
   return html`<div class="stack notes manual-appearance">
-    <h3>${l('appearance')}</h3>
+    <h2>${l('appearance')}</h2>
     ${
       helpCover
         ? html`${
@@ -312,7 +320,7 @@ function draftName(m) {
   const waiting = m.mode === 'hse' && !m.selected && m.kind === 'push'
   return html`<div class="row draft-line">
     <div><strong class="draft-title" data-verbatim>${title}</strong>
-      <small>${count(m.doc.blocks.length)} · ${bytes(m.doc.validation.bytes)}</small></div>
+      <small>${count(m.doc.blocks.length)}</small></div>
     ${
       m.mode === 'hse' && m.kind === 'push'
         ? btn(
@@ -610,12 +618,15 @@ function review(m) {
         b.localOps.some((op) => op.action === 'appearance' && op.name) ? 1 : 0,
       )
     : files.length
+  const fileLabel = { one: 'файл', few: 'файла', many: 'файлов' }[
+    new Intl.PluralRules('ru').select(totalFiles)
+  ]
   const sideLabel = (side) =>
     side === 'local'
-      ? l('local')
+      ? t('Изменения в Pereplet', 'Changes in Pereplet')
       : model
-        ? t('В пробном черновике', 'In the test draft')
-        : t('В черновике HSE Design', 'In the HSE Design draft')
+        ? t('Изменения в пробном черновике', 'Test draft changes')
+        : t('Изменения в HSE Design', 'HSE Design changes')
   const coverHelp = appearanceHelp(m)
   return html`<article class="surface-pane flow-step review">
     <h1 tabindex="-1">${
@@ -629,7 +640,7 @@ function review(m) {
       <strong class="draft-title" data-verbatim>${b.print?.title || b.desired.title}</strong>
       <div class="row wrap meta-pair">
         <span>${count(b.desired.blocks.length)}</span>
-        <span>${t('Файлов', 'Files')} ${totalFiles}</span>
+        ${totalFiles ? html`<span>${totalFiles} ${t(fileLabel, totalFiles === 1 ? 'file' : 'files')}</span>` : nothing}
         ${stats && files.length && !missing ? html`<span>${weight('bytes')}</span>` : nothing}
       </div>
       <div class="row wrap route">
@@ -643,7 +654,7 @@ function review(m) {
       resumable
         ? notice(
             t(
-              'Уже готово ' + progress.count + ' из ' + progress.total + '. Эти операции не повторятся.',
+              'Готово ' + progress.count + ' из ' + progress.total + '. Эти операции не повторятся.',
               'Already completed ' +
                 progress.count +
                 ' of ' +
@@ -656,7 +667,7 @@ function review(m) {
     ${b.skipped.map((item) => notice(t('Пропустим блок ', 'Skipping block ') + (item.index + 1) + ' · ' + item.style + ' · ' + explain(item.reason), 'warn'))}
       ${conflicts.map(
         (c) => html`<div class="fields conflict">
-        <h3>${c.kind === 'block' ? t('Два варианта блока', 'Two versions of this block') : c.kind === 'delete' ? t('Один вариант удалён', 'One version was deleted') : l(c.kind)}</h3>
+        <h2>${c.kind === 'block' ? t('Два варианта блока', 'Two versions of this block') : c.kind === 'delete' ? t('Один вариант удалён', 'One version was deleted') : l(c.kind)}</h2>
         <div class="split">${['local', 'remote'].map(
           (source) => html`
           <button type="button" ?disabled=${m.checking} aria-pressed=${c.choice === source} class="decision ${c.choice === source ? 'selected' : ''}"
@@ -681,7 +692,7 @@ function review(m) {
     ${checkError(m)}
     ${
       !unresolved
-        ? html`<aside class="review-details">
+        ? html`<div class="review-details">
       ${[
         ['local', b.localDone ? [] : b.localOps],
         ['remote', b.remoteOps.slice(b.cursor)],
@@ -703,14 +714,14 @@ function review(m) {
           : nothing
       }
       ${b.print ? typographyDiff(b.desired, printVersion(b), true) : nothing}
-    </aside>`
+    </div>`
         : nothing
     }
     ${coverHelp}
       ${
         consent && plan.ready && !unresolved
           ? html`<div class="stack removal">
-        <h3>${t('Удаление из черновика HSE Design', 'Removal from the HSE Design draft')}</h3>
+        <h2>${t('Удаление из черновика HSE Design', 'Removal from the HSE Design draft')}</h2>
         ${details(
           b.remoteOps.slice(b.cursor).filter((op) => op.action === 'remove'),
           b.desired,
@@ -817,13 +828,14 @@ function progress(m) {
     <h1 tabindex="-1">${heading}</h1>
     <div class="stack">
       <strong class="draft-title" data-verbatim>${job.body.print?.title || job.body.desired.title}</strong>
-      <small>${modeLabel(m.mode)} · ${m.kind === 'sync' ? t('Изменения', 'Changes') : t('Проверено блоков', 'Verified blocks')} ${done} / ${total}</small>
+      <small>${modeLabel(m.mode)}${finished ? html` · ${m.kind === 'sync' ? t('Изменения', 'Changes') : t('Проверено блоков', 'Verified blocks')} ${done} / ${total}` : nothing}</small>
     </div>
     ${
       !finished
         ? html`<div class="meter" role="status" aria-live="polite">
       <div class="row"><strong>${percent}%</strong>
-        <span>${m.error ? heading : action ? l(action) : l(phase)}</span></div>
+        <div class="stack"><span>${m.error ? t('Откройте журнал, чтобы продолжить.', 'Open activity to resume.') : action ? l(action) : l(phase)}</span>
+        <small>${m.kind === 'sync' ? t('Изменения', 'Changes') : t('Проверено блоков', 'Verified blocks')} ${done} / ${total}</small></div></div>
       <progress value=${percent} max="100" aria-label=${heading}></progress>
     </div>`
         : html`<div class="stack">
@@ -904,7 +916,7 @@ function progress(m) {
           ${btn('history', l('journal'), journal, 'quiet')}
         </div>
       </div>`
-          : btn('history', t('Открыть журнал', 'Open activity'), journal, 'primary transfer-now')
+          : btn('history', l('journal'), journal, 'primary transfer-now')
     }
   </article>`
 }

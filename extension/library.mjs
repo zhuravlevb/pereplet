@@ -424,7 +424,6 @@ export function connectView() {
         <button type="button" class="welcome-demo" @click=${() => openOffline()}>
           <img src=${sample.pictures['field.png']} alt="">
           <span><small>${t('Открыть пример', 'View sample')}</small>${sample.doc.title}</span>
-          ${icon('chevron-right')}
         </button>
         ${btn('folder-open', t('Открыть файл .hse.json', 'Open .hse.json file'), () => openOffline(true), 'quiet')}
       </section>
