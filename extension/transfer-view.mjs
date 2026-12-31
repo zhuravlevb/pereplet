@@ -53,11 +53,6 @@ const targetLabel = (target) =>
   target.startsWith('model:') ? testDraft() + ' ' + last(target) : 'HSE Design ' + last(target)
 const modeLabel = (mode) => (mode === 'model' ? testDraft() : 'HSE Design')
 const versionOptions = () => s.versions.map((v, i) => [v.sha, s.versions.length - i + '. ' + v.title])
-const bindingHint = () =>
-  t(
-    'Войдите на hsedesign.ru, откройте нужную работу и нажмите значок Pereplet в этой вкладке.',
-    'Sign in at hsedesign.ru, open the project and click the Pereplet icon on that tab.',
-  )
 const modelHint = () =>
   t(
     'Пробный черновик останется в этом браузере. На HSE Design ничего не изменится.',
@@ -991,15 +986,19 @@ async function jobDetails(id) {
   const pending = !['stopped', 'done'].includes(job.state)
   const [mode, target] = job.target.split(':')
   dialog(
-    t('Операция ', 'Operation ') + last(id),
+    job.body.desired.title,
     (_, close) => html`
-    <h3>${job.body.desired.title}</h3>
-    <p>${targetLabel(job.target)} · ${job.head?.slice(0, 8) || job.body.localDone?.head.slice(0, 8) || '—'}</p>
+    <div class="stack"><strong>${l(job.state)}</strong>
+      <small>${targetLabel(job.target)} · ${t('Операция ', 'Operation ')}${last(id)}</small>
+    </div>
+    <details class="flow-details" ?open=${!pending}>
+      <summary>${t('Ход переноса', 'Transfer history')}${icon('chevron-down')}</summary>
+      ${job.head || job.body.localDone ? html`<small>Git ${(job.head || job.body.localDone.head).slice(0, 8)}</small>` : nothing}
     <div class="log-list">${job.events.map(
       (event) => html`
       <div class="row"><span>${date(event.time, true)}</span><span>${l(event.phase)}${event.action ? ' · ' + l(event.action) : ''}</span>
         <span>${event.count} / ${event.total}</span></div>`,
-    )}</div>
+    )}</div></details>
     ${
       pending
         ? html`
@@ -1048,38 +1047,70 @@ async function jobDetails(id) {
     },
   )
 }
+function activityRow(job) {
+  const local = s.items.find((item) => item.library_id === job.library && item.project_id === job.project)
+  const model = s.models.find((item) => keyOf('model', item.id) === job.target)
+  const current = s.doc?.library_id === job.library && s.doc.project_id === job.project
+  const name = (current && s.doc.meta.title) || local?.title || model?.title
+  const pull = job.kind === 'pull'
+  const stateIcon =
+    job.state === 'done'
+      ? 'circle-check'
+      : job.state === 'stopped'
+        ? 'square'
+        : job.state === 'paused'
+          ? 'pause'
+          : 'circle-alert'
+  return html`<button type="button" class="log" @click=${() => act(() => jobDetails(job.id))}>
+    ${icon(stateIcon)}
+    <span><strong>${name || l(job.kind)}</strong>
+      <small class="row">${pull ? jobTitle(job) : 'Pereplet'} ${icon(job.kind === 'sync' ? 'arrow-left-right' : 'arrow-right')} ${pull ? 'Pereplet' : jobTitle(job)}</small>
+    </span>
+    <span class="log-status"><strong>${l(job.state)}</strong><small>${date(job.updated, true)}</small></span>
+    ${icon('chevron-right')}
+  </button>`
+}
 export function activityView() {
   return html`<main class="container journal">
     <div class="row hero"><h1>${l('journal')}</h1>${btn('refresh-cw', l('refresh'), journal, 'surface')}</div>
-    <div class="activity-grid">
-      <section class="stack">
-        ${!s.activity.length ? html`<div class="empty"><h2>${t('Здесь появится история переносов', 'Transfers will appear here')}</h2></div>` : nothing}
-        ${s.activity.map(
-          (job) => html`<button type="button" class="log" @click=${() => act(() => jobDetails(job.id))}>
-          ${icon(job.state === 'done' ? 'circle-check' : job.state === 'stopped' ? 'square' : 'circle-alert')}
-          <span><strong>${l(job.kind)}</strong><small>${jobTitle(job)} ${last(job.target)}</small></span>
-          <span><strong>${l(job.state)}</strong><small>${date(job.updated, true)}</small></span>
-          ${icon('chevron-right')}</button>`,
-        )}
-      </section>
-      <aside class="fields">
-        <div class="surface-pane notes">
-          <h2>HSE Design</h2>
-          ${s.binding ? btn('folder-down', l('pull'), () => pull('hse'), 'primary') : html`<p>${bindingHint()}</p>`}
-        </div>
-        <div class="surface-pane notes">
-          <h2>${testDraft()}</h2>
-          <p>${modelHint()}</p>
-          ${s.models.map(
-            (d) => html`<div class="model-entry">
-             <strong>${d.title}</strong><small class="meta-pair"><span>${count(d.count)}</span><code>${last(d.id)}</code></small>
-             <div class="row">
-               ${btn('folder-down', l('pull'), () => pull('model', d.id), 'flat small')}
-               ${ib('pencil', l('change'), () => act(() => modelEdit(getEditor('model', d.id))), 'flat', !d.count)}
-             </div></div>`,
-          )}
-        </div>
-      </aside>
+    <div class="stack">
+      ${
+        !s.activity.length
+          ? html`<div class="empty">
+        <h2>${t('Пока нет переносов', 'No transfers yet')}</h2>
+        <p>${t(
+          'Откройте презентацию в библиотеке и нажмите «Перенести». Здесь вы увидите результат и сможете продолжить после паузы.',
+          'Open a presentation in the library and choose Transfer. You can check the result or resume a paused transfer here.',
+        )}</p>
+      </div>`
+          : nothing
+      }
+      ${s.activity.map(activityRow)}
     </div>
+    ${
+      s.binding
+        ? html`<div class="row site-note wrap">
+      <span class="row">${icon('link-2')} HSE Design <code>${last(s.binding.id)}</code></span>
+      ${btn('folder-down', l('pull'), () => pull('hse'), 'surface')}
+    </div>`
+        : nothing
+    }
+    ${
+      s.models.length
+        ? html`<section class="test-drafts">
+      <h2>${t('Пробные черновики', 'Test drafts')}</h2>
+      <p>${t('Они хранятся только в этом браузере.', 'These drafts are stored in this browser only.')}</p>
+      ${s.models.map(
+        (d) => html`<div class="row wrap model-entry">
+        <div><strong>${d.title}</strong><small>${count(d.count)}${s.models.some((another) => another.id !== d.id && another.title === d.title) ? ' · ' + last(d.id) : nothing}</small></div>
+        <div class="row">
+          ${btn('pencil', l('change'), () => act(() => modelEdit(getEditor('model', d.id))), 'quiet', !d.count)}
+          ${btn('folder-down', l('pull'), () => pull('model', d.id), 'surface')}
+        </div>
+      </div>`,
+      )}
+    </section>`
+        : nothing
+    }
   </main>`
 }

@@ -543,6 +543,9 @@ def test_ui(page, service, settings):
         page.locator(".card img").first.wait_for()
         btn("Журнал").click()
         page.locator(".log").first.click()
+        expect(page.locator("dialog .log-list")).to_be_hidden()
+        page.get_by_text("Ход переноса", exact=True).click()
+        expect(page.locator("dialog .log-list")).to_be_visible()
         btn("Проверить и продолжить").click()
         expect(btn("Продолжить")).to_be_enabled(timeout=22000)
         assert 0 < page.locator(".file-summary li").count() < 6
@@ -628,6 +631,8 @@ def test_ui(page, service, settings):
         assert len(service.journal.jobs()) == 2
         btn("Журнал").click()
         page.locator(".log").first.wait_for()
+        expect(page.locator(".log").first).to_contain_text("Навигация для книжной ярмарки")
+        expect(page.locator(".log")).to_have_count(2)
         shot("14-journal")
         btn("Сохранить в Pereplet").click()
         btn("Проверить перед сохранением").click()

@@ -83,7 +83,6 @@ h1,h2,h3 {min-width:0;text-wrap:balance;overflow-wrap:break-word;line-height:1.0
 h1 {font-size:64px;letter-spacing:var(--tracking-title);font-weight:400}
 h2 {font-size:32px;letter-spacing:-.056em;font-weight:400}
 h3 {font-size:21px;letter-spacing:-.043em;line-height:1.2}
-.journal aside h2 {font-size:21px;letter-spacing:-.043em;line-height:1.2}
 strong {font-weight:500}
 small,.muted,.overline,.fine {font-size:var(--caption);color:var(--sub);letter-spacing:var(--tracking-small)}
 small {display:block}
@@ -412,8 +411,6 @@ summary {cursor:pointer}
 .browser-alternative summary,.config-details summary {font-size:15px;cursor:pointer;padding:8px 0}
 .config-details .key-form {margin-top:8px}
 .browser-alternative p {margin:8px 0 12px}
-.activity-grid {display:grid;grid-template-columns:minmax(0,1.9fr) minmax(320px,1fr);gap:var(--gap);align-items:start}
-.activity-grid>aside {gap:var(--gap)}
 .move {max-width:calc(700px + 2 * var(--gutter));padding-top:clamp(28px,5vh,60px)}
 .step-list {list-style:none;padding:0;margin:0 0 24px;display:flex;align-items:center;color:var(--sub);font-size:14px}
 .step-list li {display:flex;align-items:center;gap:9px}
@@ -479,13 +476,26 @@ summary {cursor:pointer}
 progress::-webkit-progress-bar {background:var(--subtle)}
 progress::-webkit-progress-value {background:var(--accent);box-shadow:inset 0 0 0 1px var(--accent-edge);border-radius:9px 0 0 9px}
 progress:indeterminate::-webkit-progress-value,progress[value="0"]::-webkit-progress-value {box-shadow:none}
-.log {display:grid;width:100%;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr) auto;gap:20px;text-align:left;padding:20px;background:var(--surface);border-radius:var(--radius)}
-.log small,.model-entry small {margin-top:4px}
+.journal {max-width:calc(860px + 2 * var(--gutter))}
+.journal .hero h1 {font-size:clamp(38px,4vw,48px)}
+.journal .empty {gap:12px}
+.journal .empty p,.test-drafts p {color:var(--sub);max-width:58ch;line-height:1.45}
+.journal .site-note {margin:24px 0 0}
+.log {display:grid;width:100%;grid-template-columns:auto minmax(0,1fr) max-content auto;gap:20px;text-align:left;
+      padding:20px;background:var(--surface);border-radius:var(--radius);overflow-wrap:anywhere;line-height:1.3}
+.log>svg {color:var(--sub)}
+.log>.lucide-circle-check {color:var(--green)}
+.log .log-status {text-align:right;font-size:14px}
+.log small,.model-entry small {margin-top:4px;--icon:14px}
+.log small {gap:6px;flex-wrap:wrap}
+.test-drafts {margin-top:40px}
+.test-drafts h2 {font-size:26px;letter-spacing:-.043em}
+.test-drafts p {font-size:14px;margin:8px 0 20px}
 .receipt {margin:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
 .receipt dt {color:var(--sub)}
 .receipt dd {margin:0;text-align:end}
-.model-entry {padding-top:16px;border-top:1px solid var(--line);overflow-wrap:anywhere}
-.model-entry .row {margin-top:12px}
+.model-entry {justify-content:space-between;padding-block:16px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.model-entry .row {font-size:14px;--icon:17px}
 .log-list {max-height:44vh;overflow:auto}
 .log-list .row {justify-content:space-between;gap:12px;padding:8px 0;font-size:13px;border-top:1px solid var(--line)}
 
@@ -493,7 +503,6 @@ progress:indeterminate::-webkit-progress-value,progress[value="0"]::-webkit-prog
   .doc-label .saved {display:none}
   .config-row {flex-wrap:wrap}
   .grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))}
-  .activity-grid {grid-template-columns:minmax(0,1.55fr) minmax(290px,1fr)}
 }
 @media(max-width:810px) {
   :root {--gutter:20px;--gap:8px;--bar:64px;--button:40px}
@@ -505,7 +514,7 @@ progress:indeterminate::-webkit-progress-value,progress[value="0"]::-webkit-prog
   .hero-actions {--button:40px}
   .hero-actions button {padding-inline:12px}
   .grid {grid-template-columns:repeat(2,minmax(0,1fr))}
-  .activity-grid,.workspace.has-outline {grid-template-columns:minmax(0,1fr)}
+  .workspace.has-outline {grid-template-columns:minmax(0,1fr)}
   .workspace .outline {position:static;max-height:360px}
   .workspace .outline.structure {max-height:75dvh}
   .workspace:not(.history) .outline {order:0}
@@ -579,7 +588,15 @@ progress:indeterminate::-webkit-progress-value,progress[value="0"]::-webkit-prog
   .flow-details>summary {flex-wrap:wrap;gap:8px}
   .flow-details>summary small {font-size:12px}
   .flow-step .after-actions {flex-direction:column}
-  .log {gap:12px;padding:12px;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr) auto;overflow-wrap:anywhere}
+  .log {row-gap:12px;column-gap:12px;padding:16px;grid-template-columns:auto minmax(0,1fr) auto}
+  .log>svg {grid-row:1;align-self:start}
+  .log>svg:last-child {grid-column:3}
+  .log .log-status {grid-column:2/-1;display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap;text-align:left;font-size:13px}
+  .log-status small {margin:0}
+  .model-entry {gap:12px}
+  .model-entry .row {font-size:13px;flex-wrap:wrap}
+  .model-entry .row button {padding-inline:8px}
+  .journal .hero {gap:12px}
   .log-list .row {font-size:12px}
   .change {padding:12px}
   .change .split,.conflict .split {gap:12px;grid-template-columns:minmax(0,1fr)}
