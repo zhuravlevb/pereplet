@@ -111,7 +111,7 @@ if [[ -n "${PEREPLET_BUILD_CA:-}" ]]; then
   build+=(--secret "id=proxy_ca,src=$PEREPLET_BUILD_CA")
   args+=(--ca "$PEREPLET_BUILD_CA")
 fi
-image=pereplet-local:0.1.0
+image=pereplet-local:0.1.1
 if [[ -f prebuilt/extension/manifest.json && -d images ]]; then
   # A release for the local Docker engine already includes the full runtime.
   case "$(docker info --format '{{.Architecture}}')" in
@@ -162,12 +162,12 @@ if [[ "$local_browser" = 1 ]]; then
 fi
 # Bind-mount IDs can differ under a rootless engine. Use the actual folder owner.
 case "$(docker info --format '{{.SecurityOptions}}')" in
-  *rootless*) run_as=$(docker run --rm --network none --cap-drop ALL --mount "type=bind,source=$config,target=/state,readonly" pereplet-local:0.1.0 stat -c '%u:%g' /state) ;;
+  *rootless*) run_as=$(docker run --rm --network none --cap-drop ALL --mount "type=bind,source=$config,target=/state,readonly" pereplet-local:0.1.1 stat -c '%u:%g' /state) ;;
 esac
 isolated=(docker run --rm --network none --user "$run_as" --cap-drop ALL --security-opt no-new-privileges
   --mount "type=bind,source=$config,target=/state")
 echo "Библиотеки Pereplet"
-"${isolated[@]}" --mount "type=bind,source=$root/dist,target=/output" pereplet-local:0.1.0 python -m scripts.manage \
+"${isolated[@]}" --mount "type=bind,source=$root/dist,target=/output" pereplet-local:0.1.1 python -m scripts.manage \
   --user "$run_as" --home "$home" --code "$root" --config "$config" --main "$main" --source "$source_dir" ${args[@]+"${args[@]}"}
 compose=(docker compose -p pereplet -f "$root/compose.yaml" -f "$config/mounts.json")
 if [[ "$(cat "$config/profile")" = browser ]]; then

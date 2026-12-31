@@ -179,7 +179,7 @@ def create_app(settings: Settings | None = None):
     @app.get("/api/capabilities")
     def capabilities():
         return {
-            "version": "0.1.0",
+            "version": "0.1.1",
             "mcp": True,
             "browser": browser.available(),
             "browser_mode": settings.worker,

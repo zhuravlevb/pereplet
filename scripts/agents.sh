@@ -31,7 +31,7 @@ configure_client() {
       : > "$staged"
     fi
     cp "$staged" "$staged.before"
-    "${isolated[@]}" --mount "type=bind,source=$skill,target=/skill" pereplet-local:0.1.0 python -m scripts.agents "$name" "$action" "${stage##*/}"
+    "${isolated[@]}" --mount "type=bind,source=$skill,target=/skill" pereplet-local:0.1.1 python -m scripts.agents "$name" "$action" "${stage##*/}"
     if ! cmp -s "$staged" "$staged.before"; then
       if [[ -L "$file" || ( "$present" = 0 && -e "$file" ) ]] ||
          { [[ "$present" = 1 ]] && ! cmp -s "$file" "$staged.before"; }; then

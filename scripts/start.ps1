@@ -169,7 +169,7 @@ New-PrivateFolder $config
 New-PrivateFolder "$root\dist"
 if (-not [IO.File]::Exists("$config\libraries.tsv") -or $custom) { New-PrivateFolder $main }
 if ($extra) { New-PrivateFolder $extra }
-$image = 'pereplet-local:0.1.0'
+$image = 'pereplet-local:0.1.1'
 $build = @('build')
 if ([IO.File]::Exists("$root\prebuilt\extension\manifest.json")) {
     $build += @('--build-arg','UI_SOURCE=prebuilt')

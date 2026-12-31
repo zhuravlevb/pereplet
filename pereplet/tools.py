@@ -53,7 +53,7 @@ def create_mcp(studio: Studio, settings: Settings, browser):
     def get_capabilities() -> dict[str, object]:
         """Check which blocks and tools are available locally and whether the browser is connected."""
         return dict(
-            version="0.1.0",
+            version="0.1.1",
             schema=1,
             block_types=list(model.STYLES),
             media=["png", "jpg", "jpeg", "gif", "mp3", "wav", "glb", "fbx"],

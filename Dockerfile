@@ -106,4 +106,4 @@ CMD ["/usr/local/bin/node","/app/worker.mjs"]
 
 FROM runtime AS app
 ARG PEREPLET_BUILD_ID=development
-LABEL pereplet_build=$PEREPLET_BUILD_ID org.opencontainers.image.title="Pereplet" org.opencontainers.image.version=0.1.0
+LABEL pereplet_build=$PEREPLET_BUILD_ID org.opencontainers.image.title="Pereplet" org.opencontainers.image.version=0.1.1
