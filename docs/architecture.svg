@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="936" height="240" viewBox="0 0 936 240" role="img" aria-labelledby="title description">
+  <title id="title">Как работает Pereplet</title>
+  <desc id="description">Агент получает инструкции из скилла и обращается к бэкенду по MCP. Бэкенд проверяет превью через Playwright. Расширение получает работу по REST и переносит её в выбранную вкладку HSE Design.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; text-anchor: middle; fill: #141414; font-size: 20px; font-weight: 600 }
+    .sub { fill: #545454; font-size: 16px; font-weight: 400 }
+    .proto { fill: #535353; font-size: 15px; letter-spacing: .3px }
+    .box { fill: #f3f4f4 }
+    .other { fill: #fff; stroke: #cfd3d6; stroke-width: 1.3 }
+    .wire { fill: none; stroke: #62696d; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #f5f5f5 }
+      .sub, .proto { fill: #c5c6c7 }
+      .box { fill: #222629 }
+      .other { fill: #121518; stroke: #45494e }
+      .wire { stroke: #a7adb3 }
+    }
+    .core { fill: #22ea7f }
+    .core text { fill: #071b10 }
+  </style>
+  <g transform="translate(2 3)" class="box-node">
+    <rect class="box" width="248" height="84" rx="20"/>
+    <text x="124" y="36">ИИ-агент</text>
+    <text x="124" y="61" class="sub">Codex · Claude Code</text>
+  </g>
+  <g transform="translate(2 153)" class="other-node">
+    <rect class="other" width="248" height="84" rx="20"/>
+    <text x="124" y="36">Скилл Pereplet</text>
+    <text x="124" y="61" class="sub">Правила сборки</text>
+  </g>
+  <path class="wire" d="M126 142V98m-5 5 5 -5 5 5"/>
+  <path class="wire" d="M260 49h74m-5 -5 5 5 -5 5M265 44l-5 5 5 5"/>
+  <text class="proto" x="297" y="36">MCP</text>
+  <g transform="translate(344 3)" class="core">
+    <rect class="core" width="248" height="84" rx="20"/>
+    <text x="124" y="36">Бэкенд Pereplet</text>
+    <text x="124" y="61" class="sub">Python · FastAPI</text>
+  </g>
+  <g transform="translate(344 153)" class="other-node">
+    <rect class="other" width="248" height="84" rx="20"/>
+    <text x="124" y="36">Браузер с Playwright</text>
+    <text x="124" y="61" class="sub">Превью и снимки сайта</text>
+  </g>
+  <path class="wire" d="M468 98v44m-5 -5 5 5 5 -5M463 103l5 -5 5 5"/>
+  <path class="wire" d="M602 49h74m-5 -5 5 5 -5 5M607 44l-5 5 5 5"/>
+  <text class="proto" x="639" y="36">REST</text>
+  <g transform="translate(686 3)" class="box-node">
+    <rect class="box" width="248" height="84" rx="20"/>
+    <text x="124" y="36">Расширение</text>
+    <text x="124" y="61" class="sub">Chrome · Edge</text>
+  </g>
+  <g transform="translate(686 153)" class="other-node">
+    <rect class="other" width="248" height="84" rx="20"/>
+    <text x="124" y="36">HSE Design</text>
+    <text x="124" y="61" class="sub">Вкладка с черновиком</text>
+  </g>
+  <path class="wire" d="M810 98v44m-5 -5 5 5 5 -5M805 103l5 -5 5 5"/>
+</svg>
