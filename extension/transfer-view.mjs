@@ -16,13 +16,14 @@ import {
   plannedUploads,
   progressOf,
   uid,
+  verifyDraft,
 } from './transfer.mjs'
 import { keyed } from 'lit-html/directives/keyed.js'
 import { blockFields } from './block-fields.mjs'
 import { imageFile } from './contracts.mjs'
 import { describeBlock, quoteNames } from './compare-fields.mjs'
 import { nativeBlock, readRemote, legacy } from './merge.mjs'
-import { bytes, date, count, blockLabel, explain } from './i18n.mjs'
+import { bytes, date, count, blockLabel, explain, previewIssue } from './i18n.mjs'
 import {
   s,
   nav,
@@ -43,6 +44,7 @@ import {
   chooseLibrary,
   draftNotice,
   draftTitle,
+  selectedTitle,
   noDraft,
   urlOf,
 } from './ui.mjs'
@@ -78,6 +80,46 @@ function getEditor(mode, id) {
       return result
     },
   }
+}
+function imageReport({ checked, restored, skipped }) {
+  const parts = []
+  if (checked) parts.push(t(`Проверено изображений — ${checked}.`, `Images checked — ${checked}.`))
+  if (restored)
+    parts.push(t(`Снова открылись в редакторе — ${restored}.`, `Restored in the editor — ${restored}.`))
+  if (skipped)
+    parts.push(
+      t(
+        `Без адреса копии для показа — ${skipped}. Проверьте эти изображения в редакторе.`,
+        `No display URL for ${skipped} images. Check them in the editor.`,
+      ),
+    )
+  return parts.join(' ')
+}
+export function checkImages() {
+  const binding = s.binding
+  if (!binding || binding.article) return
+  return act(async () => {
+    s.checkingImages = binding
+    nav.render()
+    try {
+      await navigator.locks.request('pereplet-hse:' + binding.id, { ifAvailable: true }, async (lock) => {
+        if (!lock) throw Error('busy')
+        if (binding !== s.binding) return
+        const editor = getEditor('hse', binding.id)
+        const snapshot = await editor.send({ op: 'snapshot' })
+        const report = await verifyDraft(editor, snapshot)
+        if (binding === s.binding)
+          toast(
+            report ? imageReport(report) : t('В блоках нет изображений.', 'No images in the draft blocks.'),
+            !!report?.skipped,
+          )
+      })
+    } catch (error) {
+      if (binding === s.binding) throw error
+    } finally {
+      s.checkingImages = null
+    }
+  })
 }
 const initial = (kind, mode) => ({
   ...resetReview(),
@@ -347,8 +389,8 @@ function tabGuide(m) {
   const first =
     m.kind === 'push'
       ? t(
-          html`В профиле на ${site} нажмите «Создать проект». Вставьте название и оставьте черновик пустым.`,
-          html`Choose Create project in your profile on ${site}. Paste the title and leave the draft empty.`,
+          html`В профиле на ${site} нажмите «Создать проект». Оставьте черновик пустым. Название можно не указывать.`,
+          html`Choose Create project in your profile on ${site}. Leave the draft empty. The title is optional.`,
         )
       : m.kind === 'sync'
         ? t(
@@ -398,7 +440,7 @@ function draftSource(m, linked) {
   if (!m.selected) return html`<div class="stack"><strong>${noDraft()}</strong>${tabGuide(m)}</div>`
   const mismatch = m.kind === 'sync' && !linked.some((item) => item.target === keyOf('hse', m.selected))
   return html`<div class="stack">
-    <div class="row chosen-tab">${icon('link-2')}<span>${s.binding?.article ? t('Проект', 'Project') : t('Выбран черновик', 'Selected draft')} · <strong data-verbatim>${draftTitle(s.binding?.title)}</strong></span></div>
+    <div class="row chosen-tab">${icon('link-2')}<span>${s.binding?.article ? t('Проект', 'Project') : t('Выбран черновик', 'Selected draft')} · ${selectedTitle()}</span></div>
     ${
       mismatch
         ? notice(
@@ -410,8 +452,8 @@ function draftSource(m, linked) {
           )
         : m.kind === 'push' && m.error?.message !== 'notEmpty'
           ? html`<p>${t(
-              'Проверьте, что черновик пуст и название совпадает с названием презентации.',
-              'Check that the draft is empty and its title matches the presentation.',
+              'Выберите пустой черновик без названия или с тем же названием, что у презентации.',
+              'Choose an empty draft with no title or the same title as the presentation.',
             )}</p>`
           : m.kind === 'sync'
             ? html`<p>${t(
@@ -695,6 +737,7 @@ function review(m) {
         ${pull ? 'Pereplet' : modeLabel(m.mode)}
         ${b.expected && !model ? html`<small><span data-verbatim>${draftTitle(b.expected.title)}</span> · ${b.expected.writable ? t('Черновик доступен', 'Draft available') : t('Только чтение', 'Read only')}</small>` : nothing}
       </div>
+      ${b.untitled ? html`<small>${t('На сайте черновик останется без названия. Его можно добавить в редакторе.', 'The draft will stay untitled. You can add a title in the editor.')}</small>` : nothing}
       ${pull ? html`<p>${t('Новая папка в ', 'New folder in ')}<code>${s.caps.libraries.find((x) => x.id === m.library)?.path}</code></p>` : nothing}
     </div>
     ${
@@ -856,10 +899,23 @@ function progress(m) {
   const model = m.mode === 'model'
   const pull = m.kind === 'pull'
   const toEditor = !model && !pull && s.binding?.id === m.selected
+  const retryImages =
+    toEditor &&
+    !s.binding.article &&
+    job.state === 'paused' &&
+    previewIssue(m.error) &&
+    !job.body.pending &&
+    job.body.cursor === job.body.remoteOps.length &&
+    !job.body.localOps.length
+  const pauseMessage = retryImages
+    ? t('Блоки сохранены. Осталось проверить изображения.', 'Blocks saved. Only the image check remains.')
+    : t('Откройте журнал, чтобы продолжить.', 'Open activity to resume.')
   const heading = finished
     ? pull
       ? t('Презентация сохранена', 'Presentation saved')
-      : l('done')
+      : job.body.previews?.skipped
+        ? t('Блоки сохранены. Проверьте изображения', 'Blocks saved. Check the images')
+        : l('done')
     : m.error
       ? job.state === 'paused'
         ? l('paused')
@@ -880,7 +936,7 @@ function progress(m) {
       !finished
         ? html`<div class="meter" role="status" aria-live="polite">
       <div class="row"><strong>${percent}%</strong>
-        <div class="stack"><span>${m.error ? t('Откройте журнал, чтобы продолжить.', 'Open activity to resume.') : action ? l(action) : l(phase)}</span>
+        <div class="stack"><span>${m.error ? pauseMessage : action ? l(action) : l(phase)}</span>
         <small>${m.kind === 'sync' ? t('Изменения', 'Changes') : t('Проверено блоков', 'Verified blocks')} ${done} / ${total}</small></div></div>
       <progress value=${percent} max="100" aria-label=${heading}></progress>
     </div>`
@@ -892,6 +948,7 @@ function progress(m) {
           ? html`<span class="row appearance-done">${icon('circle-check')}${l('appearanceSaved')}</span>`
           : nothing
       }
+      ${job.body.previews ? notice(imageReport(job.body.previews), job.body.previews.skipped ? 'warn' : '') : nothing}
       <p>${
         pull
           ? t('Копия появилась в библиотеке Pereplet.', 'You can find the copy in your Pereplet library.')
@@ -959,10 +1016,27 @@ function progress(m) {
             ${!pull ? btn('folder-down', l('pull'), () => pull('model', m.editor.id), 'quiet') : nothing}`
               : nothing
           }
+          ${toEditor && !s.binding.article && job.body.previews ? btn('images', l(s.checkingImages === s.binding ? 'checkingImages' : 'checkImages'), checkImages, 'quiet', s.busy) : nothing}
           ${btn('history', l('journal'), journal, 'quiet')}
         </div>
       </div>`
-          : btn('history', l('journal'), journal, 'primary transfer-now')
+          : retryImages
+            ? html`<div class="stack send-actions">
+              ${btn(
+                'refresh-cw',
+                t('Повторить проверку', 'Check again'),
+                (e) => {
+                  if (!e.isTrusted || s.binding?.id !== m.selected || s.binding.article) return
+                  m.editor = getEditor('hse', m.selected)
+                  m.error = null
+                  m.stop = false
+                  void run(m)
+                },
+                'primary transfer-now',
+              )}
+              ${btn('history', l('journal'), journal, 'quiet')}
+            </div>`
+            : btn('history', l('journal'), journal, 'primary transfer-now')
     }
   </article>`
 }

@@ -28,7 +28,7 @@ export async function transfer({plan,send,readAsset,progress,initial,stop}) {
     check(state.count===i+1 && state.stamp, 'Редактор подтвердил неожиданное число блоков.')
     progress(i+1, 'Проверено '+(i+1)+' из '+clean.blocks.length)
   }
-  const last=await call('verify')
+  const last=await call('verify',clean.blocks.some(b=>imagePost(b.type))?{previews:true}:{})
   check(last.count===clean.blocks.length && last.stamp===state.stamp,'Итоговая проверка не совпала с планом.')
   return last.count
 }

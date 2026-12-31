@@ -426,14 +426,10 @@ export function inEditor(job, realm = globalThis) {
   // GetMany can replace an uploaded image with a container of renditions.
   // Only the single original bound to this attachment can prove its contents.
   const imageStyles = ['image', 'two_pictures', 'slider', 'dual_greeting']
-  function originalRendition(files, type) {
+  function rendition(f, type) {
     const valid = (id) => fileId(id) && !['null', 'undefined', '0'].includes(id)
-    if (!Array.isArray(files)) return
-    const originals = files.filter((f) => f?.size === 'original')
-    if (originals.length !== 1) return
-    const f = originals[0]
     if (
-      f.type !== type ||
+      f?.type !== type ||
       f.isDeleted ||
       f.inProgress ||
       !valid(f.containerId) ||
@@ -445,15 +441,24 @@ export function inEditor(job, realm = globalThis) {
     const path = f.url.startsWith(base) ? f.url.slice(base.length) : f.url
     const match = /^(postimages|projectimages)\/\d{1,8}\/([\w-]+)\/([\w-]+)\.(png|jpe?g|gif)$/i.exec(path)
     if (!match || match[1] !== type || match[2] !== f.containerId || match[3] !== f.fileId) return
+    return { fileId: f.fileId, containerId: f.containerId, url: base + path }
+  }
+  function originalRendition(files, type) {
+    if (!Array.isArray(files)) return
+    const originals = files.filter((f) => f?.size === 'original')
+    if (originals.length !== 1) return
+    const f = originals[0]
+    const original = rendition(f, type)
+    if (!original) return
     if (
       type === 'projectimages' &&
-      (!/^jpe?g$/i.test(match[4]) ||
+      (!/\.jpe?g$/i.test(original.url) ||
         f.width !== 1140 ||
         f.height !== 1600 ||
         !files.every((img) => img?.type === type && img.containerId === f.containerId))
     )
       return
-    return { fileId: f.fileId, containerId: f.containerId, url: base + path }
+    return original
   }
   function originalImage(a) {
     if (a.isDeleted) return
@@ -535,20 +540,22 @@ export function inEditor(job, realm = globalThis) {
     return allowedTypes[extOf(ref)]
   }
   const badDownload = 'Не удалось получить файл с площадки.'
-  async function downloaded(item) {
+  async function downloaded(item, preview = false) {
     const src = item?.refs?.find(expectedType)
     const type = expectedType(src)
     must(type, badDownload)
     const cap = (type.startsWith('image/') ? 16 : 128) * 1024 * 1024
+    const timeout = preview ? 6000 : 90000
     const res = await deadline(
       fetch(src, {
-        cache: 'no-store',
+        // A freshly generated copy can replace a cached error for the same URL.
+        cache: preview ? 'reload' : 'no-store',
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
         redirect: 'error',
-        signal: AbortSignal.timeout(90000),
+        signal: AbortSignal.timeout(timeout),
       }),
-      91000,
+      timeout + 1000,
     )
     must(res.ok && Number(res.headers.get('content-length') || 0) <= cap, badDownload)
     const received = res.headers.get('content-type')?.split(';')[0]?.toLowerCase()
@@ -582,6 +589,68 @@ export function inEditor(job, realm = globalThis) {
     }
     return { bytes, mime: type }
   }
+  // A correct original does not guarantee that the smaller file requested by
+  // the editor exists yet. Choose from this attachment's declared URLs only.
+  function screenCopies(row, attachment, mounted) {
+    const { files, fileContainerId } = attachment
+    if (!Array.isArray(files) || !files.some((f) => f?.type === 'postimages' || f?.size === 'original'))
+      return []
+    const original = originalImage(attachment)
+    if (!original) return null
+    const sizes = new Map()
+    const visible = []
+    let full
+    for (const f of files) {
+      const first = f?.size === 'original'
+      const width = first ? f.width : Number(/^w([1-9]\d{0,4})$/.exec(f?.size)?.[1])
+      if (!first && !width) continue
+      if (f.containerId !== fileContainerId || f.type !== 'postimages') return null
+      const valid = rendition(f, 'postimages')
+      const dimensions =
+        (f.width == null || (Number.isInteger(width) && width > 0 && f.width === width)) &&
+        (f.height == null || (Number.isInteger(f.height) && f.height > 0))
+      const item = valid && dimensions ? { url: valid.url, width, height: f.height } : null
+      if (first) full = item
+      else {
+        if (sizes.has(width)) return null
+        sizes.set(width, item)
+      }
+      if (item && mounted.has(item.url)) visible.push(item)
+      else if (
+        !item &&
+        typeof f.url === 'string' &&
+        (mounted.has(f.url) || mounted.has('https://files.mediiia.ru/' + f.url))
+      )
+        return null
+    }
+    // Before the tab re-renders new posts there may be no <img> to inspect.
+    // Approximate the editor's 1152/888 layout, including its two-column gap.
+    if (visible.length) return visible
+    if (extOf(original.url) === 'gif' || (!sizes.size && full?.width <= 450)) return full ? [full] : null
+    if (!sizes.size) return full?.width ? null : []
+    const width =
+      realm.innerWidth > 1440 && realm.innerHeight > 920 ? 1152 : Math.min(888, realm.innerWidth - 20)
+    const column = row.style === 'two_pictures' && realm.innerWidth > 743 ? (width - 24) / 2 : width
+    const widths = [...sizes.keys()].sort((a, b) => a - b)
+    const closest = widths.find((n) => n >= column * (realm.devicePixelRatio || 1)) ?? widths.at(-1)
+    const chosen = sizes.get(closest)
+    return chosen ? [chosen] : null
+  }
+  async function decodable(item) {
+    const { bytes, mime } = await downloaded({ refs: [item.url] }, true)
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: mime }))
+    try {
+      return (
+        bitmap.width > 0 &&
+        bitmap.height > 0 &&
+        (item.width == null || item.width === bitmap.width) &&
+        (item.height == null || item.height === bitmap.height)
+      )
+    } finally {
+      bitmap.close()
+    }
+  }
+
   function selected(row) {
     const attachments = sources(row).map((a) => a.key)
     const base = {
@@ -611,7 +680,9 @@ export function inEditor(job, realm = globalThis) {
   return submit()
   async function submit() {
     const { location, document } = realm
-    const reading = job.op === 'snapshot' || job.op === 'media'
+    const previews = job.op === 'verify' && job.previews === true && !job.images && !job.coverDigest
+    const reading = job.op === 'snapshot' || job.op === 'media' || job.op === 'title'
+    const readOnly = reading || previews
     const article = (reading || job.op === 'take' || job.op === 'discard') && job.article === true
     const id = job.project
     function guard() {
@@ -783,12 +854,17 @@ export function inEditor(job, realm = globalThis) {
       ]
       const blockMarkers = signatures[1][1]
       const candidates = []
-      if (reading) signatures.length = 1
+      if (readOnly) signatures.length = 1
       const found = new Map()
       for (const [key, factory] of Object.entries(load.m)) {
         if (typeof factory !== 'function') continue
         const source = Function.prototype.toString.call(factory)
-        if (job.op !== 'media' && blockMarkers.every((marker) => source.includes(marker))) {
+        if (
+          job.op !== 'media' &&
+          job.op !== 'title' &&
+          !previews &&
+          blockMarkers.every((marker) => source.includes(marker))
+        ) {
           candidates.push({ key, source })
         }
         for (const [role, markers] of signatures) {
@@ -814,17 +890,17 @@ export function inEditor(job, realm = globalThis) {
           Endpoints.uploader === 'https://uploader.mediiia.ru',
         changed('ENDPOINTS'),
       )
-      const native = !reading && published('BLOCKS', (m) => m.A())
+      const native = !readOnly && published('BLOCKS', (m) => m.A())
       must(
-        reading ||
+        readOnly ||
           (typeof native?.addLongReadPost === 'function' &&
             native.addLongReadPost.length === 3 &&
             typeof native.addManyLongReadPost === 'function' &&
             native.addManyLongReadPost.length === 19),
         changed('BLOCKS-SIGNATURE'),
       )
-      const BRGUploader = !reading && published('UPLOADER', (m) => m.BRGUploader)
-      must(reading || typeof BRGUploader?.create === 'function', changed('UPLOADER-EXPORT'))
+      const BRGUploader = !readOnly && published('UPLOADER', (m) => m.BRGUploader)
+      must(readOnly || typeof BRGUploader?.create === 'function', changed('UPLOADER-EXPORT'))
       // Optional edit methods are tied to the same module as Add. A changed
       // bundle can still be read even when no write signature is familiar.
       function editSupport() {
@@ -852,7 +928,10 @@ export function inEditor(job, realm = globalThis) {
         must(res.ok, 'Редактор отклонил чтение. HTTP ' + res.status + '. Проверьте вход в аккаунт.')
         return res.json()
       }
-      const project = await deadline(read(ProjectAPI.Get({ idProject: id })), 20000)
+      const project = await deadline(
+        read(ProjectAPI.Get({ idProject: id })),
+        job.op === 'title' ? 3500 : 20000,
+      )
       must(
         project?.projectId === id && /^[a-f0-9]{32}$/i.test(project.longreadId),
         'Не удалось прочитать обычный одноязычный проект.',
@@ -863,10 +942,25 @@ export function inEditor(job, realm = globalThis) {
       must(!project.isBook, 'draftBook')
       const regularViews = ['container', 'fluid', 'shadow']
       const lgid = project.longreadId
-      const title = String(project.title?.find((x) => x.lang?.toLowerCase() === 'ru')?.name || '').slice(
-        0,
-        150,
-      )
+      // A missing Russian label does not mean that the draft is untitled.
+      function projectTitle(card) {
+        const titles = card.title === null ? [] : card.title
+        must(
+          Array.isArray(titles) &&
+            titles.every((entry) => entry && (entry.name === null || typeof entry.name === 'string')),
+          'draftMetadata',
+        )
+        const named = titles.filter((entry) => entry.name?.trim())
+        const preferred = named.find((entry) => /^ru$/i.test(entry.lang))
+        const value = preferred?.name ?? named[0]?.name ?? ''
+        must(value.length <= 150, 'draftMetadata')
+        return value
+      }
+      const title = projectTitle(project)
+      if (job.op === 'title') {
+        guard()
+        return { ok: true, title }
+      }
       // In the project-card bundle, the settings component renders into this
       // portal and owns onColorChange. Never synthesize ProjectAPI.Update: that
       // payload includes authors, tags, publication settings and other edits.
@@ -1068,11 +1162,7 @@ export function inEditor(job, realm = globalThis) {
             conflict,
           )
           confirmActor(fresh)
-          must(
-            fresh.longreadId === lgid &&
-              (fresh.title?.find((x) => x.lang?.toLowerCase() === 'ru')?.name || '').slice(0, 150) === title,
-            conflict,
-          )
+          must(fresh.longreadId === lgid && projectTitle(fresh) === title, conflict)
           const status = await cardState(fresh)
           if (!done(status)) continue
           if (job.op === 'cover' && status.original && status.ref !== job.fileId)
@@ -1378,7 +1468,7 @@ export function inEditor(job, realm = globalThis) {
         return { ok: true, stamp, title, count: 0 }
       }
       must(job.stamp === stamp && job.count === rows.length, conflict)
-      if (job.op === 'verify' && !job.images && !job.coverDigest)
+      if (job.op === 'verify' && !job.images && !job.coverDigest && !job.previews)
         return { ok: true, count: rows.length, stamp }
       guard()
       const { userId, reason } = draftAccess(project)
@@ -1389,6 +1479,97 @@ export function inEditor(job, realm = globalThis) {
         const access = draftAccess(p)
         must(!access.reason, access.reason)
         must(access.userId === userId, 'draftAccount')
+      }
+      // Only after the last write. Retrying this step can never add a post
+      // or resume an upload. Volatile screen files are not proof of identity.
+      async function verifyPreviews() {
+        const accepted = new Map()
+        const restored = new Set()
+        const verifyEditor = () => {
+          guard()
+          confirmActor(project)
+        }
+        let current = rows
+        let failed
+        for (const wait of [0, 500, 1300, 3000]) {
+          if (wait) {
+            await delay(wait)
+            verifyEditor()
+            current = await getRows()
+            must((await fingerprint(current)) === stamp, conflict)
+          }
+          verifyEditor()
+          const mounted = new Map()
+          for (const img of document.querySelectorAll?.('#root .project-edit-longread img') || []) {
+            const url = img.currentSrc || img.src
+            if (!mounted.has(url)) mounted.set(url, [])
+            mounted.get(url).push(img)
+          }
+          const work = []
+          let skipped = 0
+          for (const row of current) {
+            if (!imageStyles.includes(row.style)) continue
+            for (const [index, a] of (row.attachments || []).entries()) {
+              const copies = screenCopies(row, a, mounted)
+              if (copies?.length === 0) skipped++
+              else work.push({ copies, position: row.position + 1, number: index + 1 })
+            }
+          }
+          async function checkCopy(item) {
+            verifyEditor()
+            const key = item.url
+            const identity = JSON.stringify([key, item.width, item.height])
+            if (!accepted.has(identity))
+              accepted.set(
+                identity,
+                deadline(decodable(item), 9000).catch(() => false),
+              )
+            if (!(await accepted.get(identity))) return false
+            for (const img of mounted.get(key) || []) {
+              verifyEditor()
+              if (
+                !img.isConnected ||
+                (img.currentSrc || img.src) !== key ||
+                !img.complete ||
+                img.naturalWidth
+              )
+                continue
+              // Retry a failed, exact src in place. Never replace a URL, edit
+              // a responsive source, reload the page or touch the post model.
+              const src = img.getAttribute('src')
+              if (!src || img.srcset || img.src !== key || restored.has(img)) return false
+              try {
+                img.setAttribute('src', src)
+                await deadline(img.decode(), 4000)
+              } catch {
+                return false
+              }
+              if (!img.naturalWidth || !img.naturalHeight || (img.currentSrc || img.src) !== key) return false
+              restored.add(img)
+            }
+            return true
+          }
+          let index = 0
+          async function worker() {
+            while (index < work.length) {
+              const task = work[index++]
+              if (!task.copies) continue
+              task.ready = true
+              for (const item of task.copies) {
+                if (!(await checkCopy(item))) task.ready = false
+              }
+            }
+          }
+          await Promise.all(Array.from({ length: Math.min(3, work.length) }, worker))
+          verifyEditor()
+          failed = work.find((task) => !task.ready)
+          if (!failed) return { checked: work.length, skipped, restored: restored.size }
+          for (const [key, result] of accepted) if (!(await result)) accepted.delete(key)
+        }
+        throw new Stop('previewPending:' + failed.position + ':' + failed.number)
+      }
+      if (previews) {
+        return { ok: true, count: rows.length, stamp, previews: await verifyPreviews() }
       }
       const orderError = 'Не удалось сверить порядок вложений. Проверьте черновик.'
       // Check each changed ID in its own position. Only a digest of the pinned

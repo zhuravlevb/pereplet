@@ -202,8 +202,10 @@ option {color:var(--ink);background:var(--surface)}
 .site-note.unbound {background:var(--surface);color:var(--ink);gap:12px;justify-content:flex-start}
 .site-note.unbound svg {color:var(--violet)}
 .site-note.unbound small {margin-top:3px}
-.site-note button {color:var(--on-accent);background:var(--accent);font-weight:600}
-.site-note button:hover:not(:disabled) {background:var(--accent-hover)}
+.site-note .draft-actions {gap:8px;max-width:100%}
+.site-note .quiet {color:inherit}
+.site-note .surface {color:var(--on-accent);background:var(--accent);font-weight:600}
+.site-note .surface:hover:not(:disabled) {background:var(--accent-hover)}
 .dirty-note {color:var(--orange);background:var(--orange-bg);border-color:transparent}
 .grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,clamp(255px,21vw,390px)),1fr));gap:var(--gap);align-items:stretch}
 .tile {display:flex;min-width:0;container-type:inline-size}

@@ -61,6 +61,94 @@ const withoutStorage = {
   },
 }
 const team = { teams: [{ moderationType: 3 }] }
+test('Пустой черновик может остаться без названия при переносе и последующей сверке', async () => {
+  for (const title of [null, [], [{ lang: 'Ru', name: '' }], [{ lang: 'Ru', name: ' \u00a0 ' }]]) {
+    const { f, io, plan } = setup({ project: { title } })
+    const { job, ready } = await plan()
+    assert.equal(ready, true)
+    assert.deepEqual(
+      job.body.remoteOps.map((x) => x.action),
+      ['append'],
+    )
+    const common = await execute(job, io)
+    assert.equal(job.state, 'done')
+    assert.equal(common.doc.title, local.meta.title)
+    assert.deepEqual(f.project.title, title)
+    const compared = await planTransfer({ editor: io.editor, local, kind: 'sync', common })
+    assert.equal(compared.reason, 'same')
+    assert.deepEqual(compared.job.body.localOps, [])
+    assert.deepEqual(compared.job.body.remoteOps, [])
+    assert.equal(f.rows.length, 1)
+    const pull = await planTransfer({ editor: io.editor, kind: 'pull', library: 'works' })
+    assert.equal(pull.reason, 'incomplete')
+  }
+})
+
+test('Для подписи хватает карточки выбранного проекта без блоков, профиля и загрузчика', async () => {
+  const f = fixture({
+    unknown: true,
+    project: {
+      title: [
+        { lang: 'En', name: 'Book' },
+        { lang: 'Ru', name: 'Книга' },
+      ],
+    },
+  })
+  assert.deepEqual(await f.send({ op: 'title' }), { ok: true, title: 'Книга' })
+  f.project.title = []
+  assert.deepEqual(await f.send({ op: 'title' }), { ok: true, title: '' })
+  assert.deepEqual(f.log, ['project', 'project'])
+  assert.deepEqual(f.keys, [])
+})
+
+test('Отсутствующее или повреждённое поле названия не открывает запись в черновик', async () => {
+  for (const title of [undefined, 'Тест', [{}], [{ name: 3 }]]) {
+    const { f, plan } = setup({ project: { title } })
+    await assert.rejects(plan(), { message: 'draftMetadata' })
+    assert.equal((await f.send({ op: 'title' })).ok, false)
+    assert.equal(f.rows.length, 0)
+  }
+})
+
+test('Пустое название не разрешает перенос в чужой, опубликованный или заполненный черновик', async () => {
+  for (const [project, reason] of [
+    [{ authorId: 'other' }, 'draftOwner'],
+    [{ status: 1 }, 'draftPublished'],
+    [{ coAuthors: [{}] }, 'draftShared'],
+  ]) {
+    const { f, plan } = setup({ project: { title: [], ...project } })
+    await assert.rejects(plan(), { message: reason })
+    assert.equal(f.rows.length, 0)
+  }
+  const { f, io, plan } = setup({ project: { title: [] } })
+  await execute((await plan()).job, io)
+  await assert.rejects(plan(), { message: 'notEmpty' })
+  assert.equal(f.rows.length, 1)
+})
+
+test('Название, введённое после проверки, требует нового плана. Непустое название должно совпадать', async () => {
+  const { f, io, plan } = setup({ project: { title: [] } })
+  const { job } = await plan()
+  f.project.title = [{ lang: 'Ru', name: 'Уже не пустой' }]
+  await assert.rejects(execute(job, io), { message: 'stale' })
+  await assert.rejects(plan(), { message: 'differentTitle' })
+  f.project.title = [
+    { lang: 'Ru', name: '' },
+    { lang: 'En', name: 'Another title' },
+  ]
+  await assert.rejects(plan(), { message: 'differentTitle' })
+  assert.equal(f.rows.length, 0)
+})
+
+test('Новая подпись на сайте после переноса без названия видна при сверке', async () => {
+  const { f, io, plan } = setup({ project: { title: [] } })
+  const common = await execute((await plan()).job, io)
+  f.project.title = [{ lang: 'Ru', name: 'Название из редактора' }]
+  const compared = await planTransfer({ editor: io.editor, local, kind: 'sync', common })
+  assert.deepEqual(compared.job.body.localOps, [{ action: 'title', title: 'Название из редактора' }])
+  assert.equal(compared.job.body.remoteOps.length, 0)
+})
+
 const denied = [
   [{ project: { status: 1 } }, 'draftPublished'],
   [{ project: { status: 10 } }, 'draftLink'],

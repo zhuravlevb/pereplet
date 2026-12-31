@@ -110,6 +110,8 @@ export const labels = (key) =>
     uploaded: t('Файл загружен', 'File uploaded'),
     created: t('Черновик создан', 'Draft created'),
     confirmed: t('Блок проверен', 'Block verified'),
+    checkingImages: t('Проверяем изображения…', 'Checking images…'),
+    checkImages: t('Проверить изображения', 'Check images'),
     reconciled: t('Результат проверен', 'Result verified'),
     saved: t('Версия сохранена', 'Version saved'),
     running: t('Идёт перенос', 'In progress'),
@@ -146,8 +148,21 @@ export const labels = (key) =>
     copied: t('Скопировано', 'Copied'),
   })[key] || key
 
+export const previewIssue = (error) =>
+  /^previewPending:([1-9]\d{0,3}):([1-9]\d?)$/.exec(typeof error === 'string' ? error : error?.message)
 export function explain(err) {
   const key = typeof err === 'string' ? err : err?.message
+  const image = previewIssue(key)
+  if (image)
+    return t(
+      `Блок ${image[1]}, изображение ${image[2]}. Копия для показа не открывается. Подождите немного и повторите проверку. Отправлять файл заново не нужно.`,
+      `Block ${image[1]}, image ${image[2]}. The display copy could not be opened. Wait a moment and check again. No need to upload the file again.`,
+    )
+  if (typeof key === 'string' && key.startsWith('previewPending'))
+    return t(
+      'Не удалось проверить изображения. Повторите проверку.',
+      'Could not verify the images. Try again.',
+    )
   if (Object.hasOwn(draftMessages, key)) return t(...draftMessages[key])
   const text = {
     chooseFiles: t('Сначала выберите файлы.', 'Choose files first.'),
@@ -264,8 +279,8 @@ export function explain(err) {
       'A file or Git commit may contain an access key. Check before sharing.',
     ),
     notEmpty: t(
-      'В черновике уже есть блоки. Без общей версии сверка недоступна. Откройте пустой черновик с тем же названием и нажмите значок Pereplet.',
-      'This draft already has blocks. There’s no common version to compare. Open an empty draft with the same title and click the Pereplet icon.',
+      'В черновике уже есть блоки. Без общей версии сверка недоступна. Откройте пустой черновик без названия или с тем же названием и нажмите значок Pereplet.',
+      'This draft already has blocks. There’s no common version to compare. Open an empty draft with no title or a matching title and click the Pereplet icon.',
     ),
     differentTitle: t(
       'Названия различаются. Скопируйте название из Pereplet в черновик и проверьте ещё раз.',

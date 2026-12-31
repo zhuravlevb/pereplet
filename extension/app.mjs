@@ -2,6 +2,8 @@ import { typeset } from './typography.mjs'
 import { render } from 'lit-html'
 import './preview.mjs'
 import { api, useKey } from './api.mjs'
+import { resolveTitle } from './binding.mjs'
+import { inEditor } from './editor.mjs'
 import {
   s,
   nav,
@@ -36,6 +38,7 @@ import {
   activityView,
   transferView,
   prepareTransfer,
+  checkImages,
   pull,
   journal,
   previousButton,
@@ -347,7 +350,14 @@ Object.assign(nav, {
   changePage,
   transferView,
   prepareTransfer,
+  checkImages,
   pull,
+  retryTitle() {
+    if (s.binding && s.binding.title === undefined) {
+      selectBinding(s.binding)
+      draw()
+    }
+  },
 })
 theme.addEventListener('change', () => {
   apply()
@@ -389,20 +399,30 @@ document.addEventListener('keydown', (e) => {
     document.querySelector('input[type="search"]')?.focus()
   }
 })
+function selectBinding(binding) {
+  s.binding = binding || null
+  if (!binding || binding.title?.trim()) return
+  binding.title = null
+  void resolveTitle(chrome, binding, inEditor, () => s.binding).then(() => {
+    if (s.binding === binding && !s.running) draw()
+  })
+}
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && changes.binding) {
-    s.binding = changes.binding.newValue || null
+    selectBinding(changes.binding.newValue)
     if (s.running) return
     if (isTransfer()) bindingChanged()
     draw()
   }
 })
 async function init() {
+  const selected = s.binding
   const [{ key, theme, lang }, { binding }] = await Promise.all([
     chrome.storage.local.get(['key', 'theme', 'lang']),
     chrome.storage.session.get('binding'),
   ])
-  Object.assign(s, { key: !!key, theme: theme || 'auto', lang: lang || 'auto', binding })
+  Object.assign(s, { key: !!key, theme: theme || 'auto', lang: lang || 'auto' })
+  if (s.binding === selected) selectBinding(binding)
   apply()
   const saved = sessionStorage.getItem('filters')
   if (saved) {

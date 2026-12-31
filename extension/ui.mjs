@@ -25,6 +25,7 @@ export const s = {
   items: [],
   models: [],
   binding: null,
+  checkingImages: null,
   doc: null,
   shown: null,
   images: new Map(),
@@ -99,8 +100,20 @@ export function options(items, value, onChange, label, cls = '') {
 }
 export const linkName = (lib) => lib?.path?.split(/[\\/]/).filter(Boolean).at(-1) || lib?.id
 export const chooseLibrary = () => s.library || s.caps?.libraries.find((l) => l.available)?.id
-export const draftTitle = (title) => title?.trim() || t('Без названия', 'Untitled')
+export const draftTitle = (title) => {
+  if (title === null) return t('Загружаем название…', 'Loading title…')
+  if (typeof title !== 'string') return t('Название недоступно', 'Title unavailable')
+  return title.trim() || t('Без названия', 'Untitled')
+}
 export const noDraft = () => t('Черновик не выбран', 'No draft selected')
+export function selectedTitle() {
+  return html`<strong data-verbatim aria-live="polite">${draftTitle(s.binding?.title)}</strong>
+  ${
+    s.binding && s.binding.title === undefined
+      ? ib('refresh-cw', t('Загрузить название ещё раз', 'Retry loading title'), nav.retryTitle, 'quiet')
+      : nothing
+  }`
+}
 export function draftNotice(disabled = false) {
   if (!s.binding)
     return html`<div class="row site-note unbound">
@@ -114,9 +127,12 @@ export function draftNotice(disabled = false) {
   return html`<div class="row site-note wrap">
     <div class="row bound-title">${icon('link-2')}<div>
       <small>${s.binding.article ? t('Проект HSE Design', 'HSE Design project') : t('Выбран черновик HSE Design', 'HSE Design draft selected')}</small>
-      <strong data-verbatim>${draftTitle(s.binding.title)}</strong>
+      ${selectedTitle()}
     </div></div>
-    ${btn('folder-down', l('pull'), () => nav.pull('hse'), 'surface', disabled)}
+    <div class="row wrap draft-actions">
+      ${s.binding.article ? nothing : btn('images', l(s.checkingImages === s.binding ? 'checkingImages' : 'checkImages'), nav.checkImages, 'quiet', disabled || s.busy)}
+      ${btn('folder-down', l('pull'), () => nav.pull('hse'), 'surface', disabled || s.busy)}
+    </div>
   </div>`
 }
 export function destination(selected, select) {

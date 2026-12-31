@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { merge, sameDoc, differences } from '../extension/merge.mjs'
-import { readTarget, boundSend, mountedTitle, selectTab } from '../extension/binding.mjs'
+import { readTarget, boundSend, mountedTitle, selectTab, resolveTitle } from '../extension/binding.mjs'
 import { fixture, addr, id } from './fixture.mjs'
 
 const base = { title: 'Книга', blocks: ['a', 'b', 'c'].map((id) => ({ id, type: 'text', text: id })) }
@@ -58,11 +58,67 @@ test('Смена страницы во время выбора не связыв
     throw Error('not mounted')
   }
   await selectTab(chrome, target)
-  assert.equal(saved[1].title, '')
+  assert.equal(saved[1].title, null)
   assert.notEqual(saved[0].grant, saved[1].grant)
   tab.url = 'https://hsedesign.ru/edit/' + 'f'.repeat(32)
   await selectTab(chrome, target)
   assert.equal(saved.length, 2)
+})
+test('Карточка ещё загружается. Подпись появится без повторного выбора вкладки', async () => {
+  const binding = { id, tabId: 7, grant: 'a', article: false, title: null }
+  let current = binding
+  let read = 0
+  const chrome = {
+    tabs: { get: async () => ({ id: 7, url: addr + '/edit/' + id }) },
+    storage: { session: { get: async () => ({ binding: current }) } },
+    scripting: {
+      executeScript: async ({ args: [job] }) => {
+        assert.equal(job.op, 'title')
+        assert.equal(job.project, id)
+        const result =
+          ++read === 1 ? { ok: false, error: 'loading' } : { ok: true, title: 'Позднее название' }
+        return [{ frameId: 0, documentId: 'editor', result }]
+      },
+    },
+  }
+  const check = () =>
+    resolveTitle(
+      chrome,
+      binding,
+      () => {},
+      () => current,
+      async () => {},
+    )
+  await check()
+  assert.equal(binding.title, 'Позднее название')
+  assert.equal(read, 2)
+  binding.title = null
+  chrome.scripting.executeScript = async () => {
+    current = { ...binding, grant: 'b', title: 'Другой черновик' }
+    return [{ frameId: 0, documentId: 'editor', result: { ok: true, title: 'Старый' } }]
+  }
+  await check()
+  assert.equal(current.title, 'Другой черновик')
+  assert.equal(binding.title, null)
+  current = binding
+  chrome.scripting.executeScript = async () => {
+    binding.title = 'Уже проверено'
+    return [{ frameId: 0, documentId: 'editor', result: { ok: true, title: 'Старый' } }]
+  }
+  await check()
+  assert.equal(binding.title, 'Уже проверено')
+  binding.title = null
+  chrome.scripting.executeScript = async () => {
+    throw Error('private-detail')
+  }
+  await check()
+  assert.equal(binding.title, undefined)
+  binding.title = null
+  chrome.scripting.executeScript = async () => [
+    { frameId: 0, documentId: 'editor', result: { ok: true, title: '' } },
+  ]
+  await check()
+  assert.equal(binding.title, '')
 })
 test('Две независимые правки и повтор без записей', () => {
   const a = structuredClone(base),

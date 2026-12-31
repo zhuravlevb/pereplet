@@ -35,6 +35,7 @@ function variants(row) {
 
 async function setup({ blocks = [intro, image], mutate, response, old = false, storage } = {}) {
   const requests = [],
+    previews = [],
     calls = []
   const f = fixture({
     storage,
@@ -43,10 +44,18 @@ async function setup({ blocks = [intro, image], mutate, response, old = false, s
       if (row.attachments.length) mutate?.(row)
     },
     async fetch(url, opts) {
+      const width = Number(/-w(\d+)\.png$/.exec(url)?.[1])
+      if (width) {
+        previews.push({ url, width, opts })
+        return new Response(String(width), { headers: { 'Content-Type': 'image/png' } })
+      }
       requests.push({ url, opts })
       if (response) return response(url, f)
       const index = Number(/saved-(\d+)-original\.png$/.exec(url)?.[1]) - 1
       return new Response(read(f.uploads[index]), { headers: { 'Content-Type': 'image/png' } })
+    },
+    async createImageBitmap(blob) {
+      return { width: Number(await blob.text()), height: 300, close() {} }
     },
   })
   const local = {
@@ -79,11 +88,11 @@ async function setup({ blocks = [intro, image], mutate, response, old = false, s
     record: async (job) => ({ version: job.version + 1 }),
   }
   const { job } = await planTransfer({ editor, kind: 'push', local })
-  return { f, local, io, job, requests, calls }
+  return { f, local, io, job, requests, previews, calls }
 }
 
 test('После первого блока сверяет байты оригинала с новым ID и сохраняет связь для синхронизации', async () => {
-  const { f, io, job, requests, local } = await setup()
+  const { f, io, job, requests, previews, local } = await setup()
   const common = await execute(job, io)
   assert.equal(f.rows.length, 2)
   assert.deepEqual(f.uploads, ['field.png'])
@@ -93,6 +102,10 @@ test('После первого блока сверяет байты ориги�
   assert.equal(requests[0].opts.referrerPolicy, 'no-referrer')
   assert.equal(requests[0].opts.redirect, 'error')
   assert.equal(requests[0].opts.cache, 'no-store')
+  assert.deepEqual(
+    previews.map((item) => item.width),
+    [1400],
+  )
   const snapshot = await f.send({ op: 'snapshot' })
   const [key] = snapshot.blocks[1].attachments
   assert.notEqual(key, 'file1')
@@ -101,6 +114,7 @@ test('После первого блока сверяет байты ориги�
   const plan = await planTransfer({ editor: io.editor, kind: 'sync', local, common })
   assert.equal(plan.reason, 'same')
   assert.equal(requests.length, 1)
+  assert.equal(previews.length, 1)
 })
 
 test('Журнал 0.1.1 подтверждает второй блок без повторной загрузки или добавления', async () => {
@@ -159,6 +173,7 @@ test('При прежнем ID обращение к файлу не нужно'
   })
   const common = await execute(job, io)
   assert.equal(common.files.file1.hash, assets[0].copy)
+  assert.deepEqual(job.body.previews, { checked: 0, restored: 0, skipped: 1 })
   assert.equal(requests.length, 0)
 })
 

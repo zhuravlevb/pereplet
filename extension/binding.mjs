@@ -41,7 +41,9 @@ export function mountedTitle(id, article, realm = globalThis) {
 }
 
 export async function selectTab(chrome, target) {
-  let title = ''
+  // An absent or empty mounted label can be a loading placeholder. Only a
+  // saved project card can confirm that the title really is empty.
+  let title = null
   try {
     const [frame] = await chrome.scripting.executeScript({
       target: { tabId: target.tabId, frameIds: [0] },
@@ -49,13 +51,42 @@ export async function selectTab(chrome, target) {
       func: mountedTitle,
       args: [target.id, target.article],
     })
-    if (frame?.frameId === 0 && typeof frame.result === 'string') title = frame.result.trim().slice(0, 150)
+    if (frame?.frameId === 0 && typeof frame.result === 'string')
+      title = frame.result.trim().slice(0, 150) || null
   } catch {
     // A missing label must not block selecting a draft. Transfer checks run separately.
   }
   const current = readTarget(await chrome.tabs.get(target.tabId).catch(() => null))
   if (!current || current.id !== target.id || current.article !== target.article) return
   await chrome.storage.session.set({ binding: { ...target, title, grant: crypto.randomUUID() } })
+}
+
+// Run in the extension tab, off the toolbar's selection queue. A new selection
+// or a full snapshot always wins over a late label response.
+export async function resolveTitle(
+  chrome,
+  binding,
+  func,
+  current,
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+) {
+  const send = boundSend(chrome, binding, func)
+  const pending = () => current() === binding && binding.title === null
+  for (const ms of [120, 450, 1400]) {
+    await wait(ms)
+    if (!pending()) return
+    try {
+      const { title } = await send({ op: 'title' })
+      if (!pending()) return
+      if (typeof title === 'string' && title.length <= 150) {
+        binding.title = title.trim()
+        return
+      }
+    } catch (error) {
+      if (error.message === 'tab') break
+    }
+  }
+  if (pending()) binding.title = undefined
 }
 
 export function boundSend(chrome, binding, func) {
@@ -71,7 +102,7 @@ export function boundSend(chrome, binding, func) {
       !target ||
       target.article !== binding.article ||
       target.id !== binding.id ||
-      (target.article && !['snapshot', 'media', 'take', 'discard'].includes(job.op))
+      (target.article && !['title', 'snapshot', 'media', 'take', 'discard'].includes(job.op))
     )
       throw Error('tab')
     const where = documentId

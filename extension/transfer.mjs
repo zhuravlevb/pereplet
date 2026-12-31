@@ -114,11 +114,19 @@ export async function planTransfer({
   const create = !snapshot && kind === 'push' && editor.model
   check(snapshot || create, 'missing')
   const disk = kind === 'pull' ? null : onDisk(local)
+  // Only an initially empty HSE draft may keep its title local to Pereplet.
+  // Once a title appears on the site, normal three-way comparison applies.
+  const untitled =
+    !editor.model &&
+    typeof snapshot?.title === 'string' &&
+    !snapshot.title.trim() &&
+    (kind === 'push' || (kind === 'sync' && common.untitled === true))
   if (kind === 'push' && !create) {
     check(snapshot.writable, readOnlyReason(snapshot))
-    check(snapshot.count === 0, 'notEmpty')
+    check(snapshot.count === 0 && snapshot.blocks?.length === 0, 'notEmpty')
+    check(typeof snapshot.title === 'string', 'draftMetadata')
     const same = (v) => snapshot.title.replaceAll('\u00a0', ' ') === v.replaceAll('\u00a0', ' ')
-    check(same(disk.title) || (typography && same(typesetText(disk.title))), 'differentTitle')
+    check(untitled || same(disk.title) || (typography && same(typesetText(disk.title))), 'differentTitle')
     const inspected = await editor.send({ op: 'inspect' })
     check(inspected.stamp === snapshot.stamp, 'stale')
   }
@@ -136,6 +144,7 @@ export async function planTransfer({
     state: 'running',
     body: {
       expected: snapshot,
+      ...(untitled ? { untitled: true } : {}),
       revision: kind === 'pull' ? null : local.revision,
       create,
       ids: remote.ids,
@@ -157,6 +166,7 @@ export async function planTransfer({
     check(!remote.skipped.length, 'incomplete')
     if (!editor.model) body.bound = Object.values(common.ids)
     remote.doc = restoreSpelling(remote.doc, common)
+    if (untitled) remote.doc.title = disk.title
     separateMedia({ ...remote, snapshot }, local, common)
     const compared = merge(common.doc, disk, remote.doc, choices)
     ;({ conflicts, ready } = compared)
@@ -200,6 +210,34 @@ export async function planTransfer({
 const snapEqual = (a, b) =>
   a?.stamp === b?.stamp && a?.count === b?.count && sameAppearance(a?.appearance, b?.appearance)
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+
+// Shared by the final transfer check and the library's read-only recheck.
+export async function verifyDraft(editor, snapshot, progress) {
+  const total = editor.model
+    ? 0
+    : snapshot.blocks
+        .filter((row) => ['image', 'two_pictures', 'slider', 'dual_greeting'].includes(row.style))
+        .reduce((n, row) => n + row.attachments.length, 0)
+  if (total) {
+    check(snapshot.writable, readOnlyReason(snapshot))
+    progress?.()
+  }
+  const result = await editor.send({
+    op: 'verify',
+    stamp: snapshot.stamp,
+    count: snapshot.count,
+    ...(total ? { previews: true } : {}),
+  })
+  check(snapEqual(result, snapshot), 'stale')
+  if (!total) return
+  const { checked, restored, skipped } = result.previews || {}
+  check(
+    [checked, restored, skipped].every((n) => Number.isSafeInteger(n) && n >= 0) &&
+      checked + skipped === total,
+    'uncertain',
+  )
+  return { checked, restored, skipped }
+}
 
 function checkAfter(previous, current, pending, body) {
   const op = pending.op
@@ -589,11 +627,16 @@ export async function execute(job, io) {
     const final = await snapshot()
     check(snapEqual(final, b.expected), 'stale')
     if (job.kind !== 'pull' && b.remoteOps.length) {
-      const verify = await editor.send({ op: 'verify', stamp: final.stamp, count: final.count })
-      check(snapEqual(verify, final), 'stale')
+      const previews = await verifyDraft(editor, final, () => {
+        io.progress?.({ phase: 'checkingImages', ...progressOf(job) }, job)
+      })
+      if (previews) b.previews = previews
+      check(!io.stop?.(), 'stopped')
     }
     const remote = await readRemote(final, b, editor)
-    check(eq(remote.skipped, b.skipped) && sameDoc(remote.doc, printed), 'uncertain')
+    const expected =
+      b.untitled && !b.expected.title.trim() ? { ...printed, title: b.expected.title } : printed
+    check(eq(remote.skipped, b.skipped) && sameDoc(remote.doc, expected), 'uncertain')
     let committed, verifiedLayout
     if (b.localOps.length || job.kind === 'pull') {
       if (!b.localDone) {
@@ -627,6 +670,7 @@ export async function execute(job, io) {
     }
     const common = {
       doc: committed,
+      ...(b.untitled ? { untitled: true } : {}),
       ...(b.print ? { print: b.print } : {}),
       ids: b.ids,
       files: known,

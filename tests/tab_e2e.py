@@ -16,6 +16,8 @@ from PIL import Image
 DRAFT = "https://hsedesign.ru/edit/" + "a" * 32
 FILES = "https://files.mediiia.ru/local/"
 ORIGINAL = "https://files.mediiia.ru/postimages/1/" + "c" * 32 + "/saved-original.png"
+DISPLAY = ORIGINAL.replace("original", "w800")
+MOUNTED = ORIGINAL.replace("original", "w400")
 
 
 def scenario(tab, service, settings):
@@ -57,6 +59,8 @@ def scenario(tab, service, settings):
     ctx = tab.context
     log = []
     errors = []
+    previews = []
+    available = large
 
     def locally(route):
         req = route.request
@@ -68,6 +72,19 @@ def scenario(tab, service, settings):
                 <div id="root"><div class="project-edit-longread">
                 <div id="anchor-navigation-portal"></div>Offline test</div></div>
                 <div id="lg-presentation-portal"><div></div></div>""",
+            )
+        elif req.url in (DISPLAY, MOUNTED):
+            previews.append((req.url, req.resource_type))
+            if req.resource_type == "fetch":
+                assert "cookie" not in req.headers and "referer" not in req.headers
+            width = 800 if req.url == DISPLAY else 400
+            data = BytesIO()
+            Image.new("RGB", (width, width // 2), "green").save(data, "PNG")
+            route.fulfill(
+                status=200 if available else 404,
+                content_type="image/png",
+                body=data.getvalue() if available else b"",
+                headers={"Access-Control-Allow-Origin": "https://hsedesign.ru"},
             )
         elif req.url in (ORIGINAL, FILES + "pole-cover.jpg"):
             name = "field.png" if req.url == ORIGINAL else "pole-cover.jpg"
@@ -150,15 +167,34 @@ def scenario(tab, service, settings):
         other.route(second_draft, lambda route: route.fulfill(content_type="text/html", body="Test draft"))
         other.goto(second_draft)
         choose_editor(other)
-        expect(page.locator(".chosen-tab")).to_contain_text("Без названия")
+        expect(page.locator(".chosen-tab")).to_contain_text("Название недоступно")
+        expect(page.locator(".chosen-tab")).not_to_contain_text("Без названия")
         expect(page.locator(".chosen-tab")).not_to_contain_text("dddddddd")
         expect(btn("Перенести в черновик HSE Design")).to_have_count(0)
+        other.set_content("""
+            <div id="root"><div class="project-edit-longread">
+            <div id="anchor-navigation-portal"></div></div></div>
+            <div id="lg-presentation-portal"><div></div></div>
+        """)
+        other.add_script_tag(path=str(ROOT / "tests/tab-fixture.js"), type="module")
+        other.wait_for_function("() => !!window.checkEditor")
+        other.evaluate("checkEditor().project.title[0].name='Название появилось'")
+        btn("Загрузить название ещё раз").click()
+        expect(page.locator(".chosen-tab")).to_contain_text("Название появилось")
+        expect(btn("Загрузить название ещё раз")).to_have_count(0)
+        assert other.evaluate("checkEditor().log") == []
         other.close()
         expect(page.locator(".tab-guide")).to_be_visible()
         expect(page.get_by_text("Черновик не выбран", exact=False).first).to_be_visible()
         expect(btn("Проверить черновик")).to_have_count(0)
+        # A late settings panel has no label yet. Resolve the saved card
+        # without requiring a second click or treating the draft as untitled.
+        tab.evaluate(
+            "window.panel = document.querySelector('#lg-presentation-portal > div'); panel.remove()"
+        )
         choose_editor(tab)
         expect(page.locator(".chosen-tab")).to_contain_text(title)
+        tab.evaluate("document.querySelector('#lg-presentation-portal').append(window.panel)")
         expect(page.locator(".chosen-tab")).not_to_contain_text("aaaaaaaa")
         expect(btn("Проверить черновик")).to_be_enabled()
         assert [p for p in ctx.pages if p.url == page.url] == [page]
@@ -207,8 +243,12 @@ def scenario(tab, service, settings):
         tab.evaluate("checkEditor().context.profileId = 'mock-artist'")
         tab.evaluate("checkEditor().project.teams = [{moderationType: 3}]")
         print("Checked draft diagnostics, retry, missing storage ID and regular team editor", flush=True)
+        tab.evaluate("checkEditor().project.title = []")
+        choose_editor(tab)
+        expect(page.locator(".chosen-tab")).to_contain_text("Без названия")
         btn("Проверить черновик").click()
         expect(btn("Перенести в черновик HSE Design")).to_be_enabled()
+        expect(page.locator(".review")).to_contain_text("останется без названия")
         page.locator(".review-details details > summary").first.click()
         expect(page.locator(".op-list .swatch rect")).to_have_css("fill", "rgb(21, 52, 40)")
         assert editor()["log"] == []
@@ -227,7 +267,20 @@ def scenario(tab, service, settings):
             assert editor()["log"] == partial
             assert log == ["editor", "field.png", "field.png"]
             btn("Продолжить").click()
+            btn("Повторить проверку").wait_for(timeout=40000)
+            expect(page.locator(".check-error")).to_contain_text("Блок 2, изображение 1")
+            assert len(previews) > 1 and set(previews) == {(DISPLAY, "fetch")}
+            assert service.journal.jobs()[0]["state"] == "paused"
+            previous = editor()
+            available = True
+            btn("Повторить проверку").click()
+            finished()
+            assert editor() == previous
         finished()
+        expect(page.locator(".progress")).to_contain_text("Проверено изображений")
+        assert previews[-1] == (DISPLAY, "fetch")
+        assert editor()["project"]["title"] == []
+        tab.evaluate("name => checkEditor().project.title = [{lang:'Ru', name}]", title)
         saved = editor()
         assert saved["log"] == [
             "background",
@@ -314,6 +367,27 @@ def scenario(tab, service, settings):
             flush=True,
         )
         btn("Библиотека").click()
+        page.locator(".library .draft-actions").wait_for()
+        expect(page.locator("body")).not_to_have_attribute("aria-busy", "true")
+        # Simulate the editor having cached a 404 for another screen width.
+        available = False
+        tab.evaluate(
+            """url => {
+                const image = new Image()
+                image.id = 'missing'
+                document.querySelector('.project-edit-longread').append(image)
+                image.src = url
+            }""",
+            MOUNTED,
+        )
+        tab.wait_for_function("() => missing.complete && !missing.naturalWidth")
+        assert previews[-1] == (MOUNTED, "image")
+        available = True
+        page.locator(".library").get_by_role("button", name="Проверить изображения").click()
+        expect(page.locator(".toast")).to_contain_text("Снова открылись в редакторе")
+        tab.wait_for_function("() => missing.naturalWidth === 400")
+        assert (MOUNTED, "fetch") in previews
+        assert len(service.journal.jobs()) == 2 and editor() == now
         btn("Импортировать в Pereplet").click()
         btn("Проверить перед сохранением").click()
         expect(btn("Импортировать в Pereplet")).to_be_enabled()

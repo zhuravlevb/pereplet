@@ -113,11 +113,12 @@ export function fixture(opts={}){
   chunks.push=entry=>{entry[2](load);return Array.prototype.push.call(chunks,entry)}
   // Mirror the isolated function serialization used by scripting.executeScript.
   const call=vm.runInNewContext('('+inEditor.toString()+')',{
-    location, crypto, atob, btoa, TextEncoder, File, URL, setTimeout, clearTimeout, AbortSignal, fetch:opts.fetch,
+    location, crypto, atob, btoa, TextEncoder, File, Blob, URL, setTimeout:opts.setTimeout||setTimeout, clearTimeout, AbortSignal, fetch:opts.fetch,
+    innerWidth:opts.width||980,innerHeight:900,devicePixelRatio:opts.pixelRatio||2,createImageBitmap:opts.createImageBitmap,
     localStorage:opts.storage??{getItem(k){keys.push(k);assert.equal(k,'userId');return 'author-demo'}},
     document:{activeElement:opts.activeElement,
       querySelector:q=>q==='#lg-presentation-portal'?opts.portal:q==='#root .project-edit-longread'&&!opts.noEditor,
-      querySelectorAll:q=>q==='input[type=file]'?(opts.inputs||[]):q==='#anchor-navigation-portal'?(opts.anchors||[]):[],createElement:tag=>({tag})},
+      querySelectorAll:q=>q==='input[type=file]'?(opts.inputs||[]):q==='#anchor-navigation-portal'?(opts.anchors||[]):q==='#root .project-edit-longread img'?(opts.images||[]):[],createElement:tag=>({tag})},
     webpackChunkburgundy_geography_desktop:chunks
   })
   const send=async job=>structuredClone(await call({...job,project:id}))
