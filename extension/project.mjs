@@ -49,6 +49,7 @@ export async function openProject(ref, scrollTo = 0) {
     zoom: 0,
     phone: false,
     transfer: null,
+    previewPosition: null,
     outline: innerWidth > 810,
   })
   nav.render()
@@ -56,6 +57,14 @@ export async function openProject(ref, scrollTo = 0) {
   else window.scrollTo(0, 0)
 }
 export async function changePage(page) {
+  if (s.page === 'preview') {
+    s.previewPosition = {
+      top: window.scrollY,
+      zoom: s.zoom,
+      left: document.querySelector('.paper-scroll')?.scrollLeft || 0,
+      outline: document.querySelector('.structure nav')?.scrollTop || 0,
+    }
+  }
   if (page === 'preview') {
     s.transfer = null
     const images = s.shown === s.doc ? s.images : await loadImages(s.doc)
@@ -67,7 +76,15 @@ export async function changePage(page) {
   } else if (page === 'versions') await inspectVersion(s.versions[0].sha)
   else if (page === 'transfer') await nav.prepareTransfer()
   s.page = page
-  window.scrollTo(0, 0)
+  const position = s.previewPosition
+  if (page !== 'preview' || !position) return window.scrollTo(0, 0)
+  s.zoom = position.zoom
+  requestAnimationFrame(() => {
+    if (s.view !== 'project' || s.page !== 'preview' || s.previewPosition !== position) return
+    document.querySelector('.structure nav')?.scrollTo(0, position.outline)
+    document.querySelector('.paper-scroll')?.scrollTo(position.left, 0)
+    window.scrollTo(0, position.top)
+  })
 }
 export function saveChanges(doc) {
   const paths = doc.changed
@@ -93,12 +110,17 @@ export function preview(doc, images, onBlock = null, compact = false, original =
 }
 function reveal(i) {
   s.selected = i
+  if (innerWidth <= 810) s.outline = false
   nav.render()
   document.querySelector('.sheet pereplet-preview')?.reveal(i)
-  if (innerWidth <= 810) {
-    s.outline = false
-    nav.render()
-  }
+}
+export function toggleOutline() {
+  s.outline = !s.outline
+  nav.render()
+  if (innerWidth > 810) return
+  const target = document.querySelector(s.outline ? '.structure .close-outline' : '.outline-toggle')
+  target?.focus({ preventScroll: true })
+  if (s.outline) document.querySelector('.structure')?.scrollIntoView({ block: 'start' })
 }
 function showAppearance() {
   if (s.doc.changed.length) return saveChanges(s.doc)
@@ -277,7 +299,9 @@ function handle(doc, i) {
 function outline() {
   const blocks = s.doc.blocks
   return html`<div class="outline structure">
-    <div class="row aside-title"><h2>${t('Структура', 'Outline')}</h2><span class="muted">${blocks.length}</span></div>
+    <div class="row aside-title"><h2>${t('Структура', 'Outline')}</h2><span class="muted">${blocks.length}</span>
+      ${ib('x', t('Скрыть список блоков', 'Hide block list'), toggleOutline, 'close-outline')}
+    </div>
     ${!s.offline && blocks.length > 1 ? html`<span id="grip-help" hidden>${t('Перетащите блок мышью, нажмите на ручку и выберите место или используйте стрелки вверх и вниз.', 'Drag the block, click to choose a position, or use the up and down arrow keys.')}</span>` : nothing}
     <nav aria-label=${t('Блоки презентации', 'Presentation blocks')}>${blocks.map(
       (b, i) => html`<div class="line ${s.selected === i ? 'selected' : ''}">
@@ -298,15 +322,20 @@ function outline() {
         : html`
       ${btn('plus', t('Добавить блок', 'Add block'), () => editBlock(blocks.length, true), 'flat', blocks.length >= 100)}
       ${blocks.length ? validation() : nothing}
-      ${transferButton()}`
+      ${previewAction()}`
     }
   </div>`
 }
-function transferButton() {
-  const doc = s.doc
-  const go = () => act(() => changePage('transfer'))
-  if (!doc.blocks.length || doc.changed.length) return nothing
-  return btn('arrow-right', t('Перенести', 'Transfer'), go, 'primary transfer-now')
+function previewAction() {
+  if (s.doc.changed.length) return nothing
+  if (!s.doc.blocks.length)
+    return btn('plus', t('Добавить блок', 'Add block'), () => editBlock(0, true), 'primary add-first')
+  return btn(
+    'arrow-right',
+    t('Перенести', 'Transfer'),
+    () => act(() => changePage('transfer')),
+    'primary transfer-now',
+  )
 }
 function zoomControls() {
   return html`<div class="row zoom">
@@ -351,14 +380,6 @@ function viewSheet(doc, edit = false) {
       ? 'width:' + s.zoom + '%;max-width:none'
       : ''
   return html`<div class="paper-scroll"><div class="sheet" style=${size}>
-    ${
-      !data.blocks.length && edit
-        ? html`<div class="empty first-block">
-        <p>${t('В презентации пока нет блоков', 'No blocks yet')}</p>
-        ${btn('plus', t('Добавить блок', 'Add block'), () => editBlock(0, true), 'primary')}
-      </div>`
-        : nothing
-    }
     ${guard([doc, s.images, edit, s.page, phone, language()], () =>
       preview(data, s.images, edit ? (i) => editBlock(i) : null, false, s.page === 'versions', phone),
     )}
@@ -539,10 +560,9 @@ export function projectView() {
             <div class="row view-switch">
             ${
               hasBlocks
-                ? ib(s.outline ? 'panel-left-close' : 'panel-left-open', t('Структура', 'Outline'), () => {
-                    s.outline = !s.outline
-                    nav.render()
-                  })
+                ? html`<button type="button" class="outline-toggle" aria-expanded=${s.outline}
+                 aria-label=${t('Блоки', 'Blocks')} title=${s.outline ? t('Скрыть список блоков', 'Hide block list') : t('Показать список блоков', 'Show block list')}
+                 @click=${toggleOutline}>${icon(s.outline ? 'panel-left-close' : 'panel-left-open')}<span>${t('Блоки', 'Blocks')}</span></button>`
                 : nothing
             }
             ${ib(
@@ -573,7 +593,7 @@ export function projectView() {
                 : html`<span></span>`
             }
           </div>
-          ${!showOutline && !s.offline ? transferButton() : nothing}
+          ${!showOutline && !s.offline ? previewAction() : nothing}
           ${viewSheet(doc, !s.offline)}
         </div>
       </section>`

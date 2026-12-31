@@ -86,7 +86,6 @@ export function pull(mode = 'hse', id = null) {
     const choice = targetChoice(s, { mode, kind: 'pull', selected: id })
     s.transfer = { ...initial('pull', mode), ...choice }
     s.view = 'move'
-    window.scrollTo(0, 0)
   })
 }
 function switchTarget(mode, kind, selected) {
@@ -109,12 +108,6 @@ export function bindingChanged() {
   }
   switchTarget('hse')
 }
-function focusStep() {
-  requestAnimationFrame(() => {
-    document.querySelector('.move h1')?.focus({ preventScroll: true })
-    window.scrollTo(0, 0)
-  })
-}
 export function previousStep() {
   const m = s.transfer
   if (s.running || s.busy || !m) return
@@ -122,7 +115,6 @@ export function previousStep() {
   if (m.step === 'review') {
     Object.assign(m, resetReview())
     nav.render()
-    focusStep()
     return
   }
   if (m.step === 'resume' || m.origin === 'journal') return journal()
@@ -212,10 +204,7 @@ async function preparePlan() {
     if (m !== s.transfer) return
     m.plan = plan
     m.step = 'review'
-    if (entering) {
-      toast('')
-      focusStep()
-    }
+    if (entering) toast('')
   } catch (e) {
     m.error = explain(e)
     if (m === s.transfer) requestAnimationFrame(() => document.querySelector('.check-error')?.focus())
@@ -334,26 +323,28 @@ function draftName(m) {
   </div>`
 }
 function tabGuide(m) {
-  const push = m.kind === 'push'
-  const first = push
-    ? t(
-        'На hsedesign.ru нажмите «Создать проект» и укажите это название. Оставьте черновик пустым.',
-        'On hsedesign.ru, choose Create project, enter this title and leave the draft empty.',
-      )
-    : m.kind === 'sync'
+  const site = html`<a href="https://hsedesign.ru/" rel="noopener noreferrer" target="_blank">hsedesign.ru</a>`
+  const mark = html`<span class="extension-name"><img src="./icon32.png" width="18" height="18" alt=""> Pereplet</span>`
+  const first =
+    m.kind === 'push'
       ? t(
-          'Откройте на hsedesign.ru черновик, в который уже переносили эту презентацию.',
-          'Open the draft on hsedesign.ru that you used for this presentation.',
+          html`В профиле на ${site} нажмите «Создать проект». Вставьте название и оставьте черновик пустым.`,
+          html`Choose Create project in your profile on ${site}. Paste the title and leave the draft empty.`,
         )
-      : t(
-          'Откройте в редакторе hsedesign.ru презентацию, которую хотите сохранить.',
-          'Open the presentation you want to save in the editor on hsedesign.ru.',
-        )
+      : m.kind === 'sync'
+        ? t(
+            html`Откройте на ${site} черновик, в который уже переносили эту презентацию.`,
+            html`On ${site}, open the draft you used for this presentation.`,
+          )
+        : t(
+            html`Откройте в редакторе ${site} презентацию, которую хотите сохранить.`,
+            html`Open the presentation you want to save in the editor on ${site}.`,
+          )
   return html`<ol class="tab-guide">
     <li>${first}</li>
     <li>${t(
-      'На вкладке редактора нажмите значок Pereplet на панели браузера. Вы вернётесь сюда для проверки.',
-      'In the editor tab, click the Pereplet icon in your browser toolbar. You’ll return here to review the draft.',
+      html`На вкладке редактора нажмите значок ${mark} на панели браузера. Вы вернётесь сюда для проверки.`,
+      html`In the editor tab, click the ${mark} icon on your browser toolbar. You’ll return here to review the draft.`,
     )}</li>
   </ol>`
 }
@@ -510,7 +501,7 @@ function selection(m) {
       available && matched
         ? html`<div class="stack send-actions">
       <small>${t(
-        'Вы увидите список изменений и сможете подтвердить их на следующем шаге.',
+        'На следующем шаге вы увидите список изменений. Пока ничего не сохранится.',
         'Review the changes on the next step before you confirm.',
       )}</small>
       ${btn('arrow-right', m.checking ? t('Проверяем…', 'Checking…') : review, () => act(preparePlan), 'primary transfer-now', !valid || m.checking)}
@@ -639,6 +630,7 @@ function review(m) {
     <div class="stack review-summary">
       <strong class="draft-title" data-verbatim>${b.print?.title || b.desired.title}</strong>
       <div class="row wrap meta-pair">
+        ${!pull && !resumable && s.versions.length > 1 ? html`<span>${t('Версия ', 'Version ')}${s.versions.length - s.versions.findIndex((v) => v.sha === (m.doc.version || m.doc.head))}</span>` : nothing}
         <span>${count(b.desired.blocks.length)}</span>
         ${totalFiles ? html`<span>${totalFiles} ${t(fileLabel, totalFiles === 1 ? 'file' : 'files')}</span>` : nothing}
         ${stats && files.length && !missing ? html`<span>${weight('bytes')}</span>` : nothing}
@@ -777,7 +769,6 @@ async function run(m) {
   s.running = true
   m.applying = true
   m.step = 'run'
-  focusStep()
   m.error = null
   m.event = { phase: job.version ? 'resume' : 'start', ...progressOf(job) }
   nav.render()
@@ -1055,7 +1046,6 @@ async function jobDetails(id) {
         library: job.library,
       }
       s.view = 'move'
-      focusStep()
     },
   )
 }

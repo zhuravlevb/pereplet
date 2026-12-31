@@ -211,9 +211,12 @@ option {color:var(--ink);background:var(--surface)}
 .welcome {max-width:calc(570px + 2 * var(--gutter));padding-block:clamp(48px,12vh,144px) 48px}
 .welcome h1 {font-size:clamp(38px,4.5vw,54px);max-width:15ch;line-height:1.04}
 .welcome p {color:var(--sub);margin:20px 0 28px;line-height:1.48;text-wrap:pretty}
-.welcome .wrap {margin-top:8px;gap:0}
+.start-help {margin-top:8px;color:var(--sub);font-size:14px}
+.start-help summary {padding-block:8px}
+.start-help summary:hover {color:var(--ink)}
+.start-help p {margin:8px 0 12px}
+.start-help .command {background:var(--surface);color:var(--ink)}
 .welcome .quiet {margin-left:-8px;font-size:14px;color:var(--sub);--icon:17px}
-.welcome .wrap .quiet+.quiet {margin-left:4px}
 .offline-options {margin-top:32px;border-top:1px solid var(--line);padding-top:24px}
 .offline-options h2 {font-size:20px;letter-spacing:-.04em}
 .welcome-demo {display:flex;justify-content:flex-start;gap:16px;text-align:left;background:var(--surface);
@@ -266,7 +269,7 @@ dialog::backdrop {background:var(--scrim)}
 .toast.bad {background:var(--error-fill);color:var(--on-danger)}
 .toast.bad svg {color:inherit}
 
-.project {--gutter:clamp(16px,2.4vw,48px)}
+.project,.topbar:has(.doc-label)>.container {--gutter:clamp(16px,2.4vw,48px)}
 .viewbar,.doc-label,.line,.line-buttons,.version,.segmented,.command {display:flex;align-items:center}
 .project {padding-top:20px}
 .doc-label {flex:1;min-width:0;gap:8px}
@@ -308,12 +311,12 @@ dialog::backdrop {background:var(--scrim)}
 .line:focus-within .line-buttons * {outline-offset:-2px}
 .selected button:focus-visible {outline-color:var(--on-accent)}
 .outline>button {font-size:14px}
-button.transfer-now {min-height:52px;font-weight:500;font-size:17px;gap:12px;padding:12px 20px}
-.structure .transfer-now,.canvas>.transfer-now,.flow-step .transfer-now {width:100%;justify-content:center;text-align:center}
-.canvas>.transfer-now {margin-bottom:var(--gap)}
+button.transfer-now,button.add-first {min-height:52px;font-weight:500;font-size:17px;gap:12px;padding:12px 20px}
+.structure .transfer-now,.canvas>.primary,.flow-step .transfer-now {width:100%;justify-content:center;text-align:center}
+.canvas>.primary {margin-bottom:var(--gap)}
 @media(min-width:811px) {
-  .canvas:has(>.transfer-now) {display:grid;grid-template-columns:minmax(0,1fr) max-content;column-gap:var(--gap)}
-  .canvas>.transfer-now {min-height:50px;min-width:174px}
+  .canvas:has(>.primary) {display:grid;grid-template-columns:minmax(0,1fr) max-content;column-gap:var(--gap)}
+  .canvas>.primary {min-height:50px;min-width:174px}
   .canvas>.paper-scroll {grid-column:1/-1}
 }
 .send-actions {gap:12px}
@@ -330,6 +333,12 @@ button.transfer-now {min-height:52px;font-weight:500;font-size:17px;gap:12px;pad
 .viewbar button:not(.icon) {font-size:14px;padding-block:8px}
 .zoom {gap:0;--icon:17px}
 .view-switch {gap:4px}
+.outline-toggle {width:var(--button);padding-inline:0}
+.outline-toggle span,.structure .close-outline {display:none}
+@media(min-width:380px) and (max-width:810px), (min-width:1024px) {
+  .outline-toggle[aria-expanded=false] {width:auto;padding-inline:8px}
+  .outline-toggle[aria-expanded=false] span {display:inline}
+}
 @media(max-width:743px) {
   .phone-switch {display:none}
 }
@@ -359,8 +368,6 @@ button.transfer-now {min-height:52px;font-weight:500;font-size:17px;gap:12px;pad
 }
 .paper-scroll {min-width:0;overflow:auto}
 .sheet {margin:0 auto;width:100%;max-width:1180px;background:var(--preview-paper);color:var(--preview-ink);border-radius:var(--radius);overflow:hidden}
-.first-block {min-height:200px;justify-items:center;align-content:center;gap:16px;text-align:center;color:var(--ink);border-radius:0}
-.first-block p {font-size:21px;max-width:48ch}
 .version {min-height:78px;padding:12px;gap:12px;text-align:left;justify-content:flex-start;overflow:hidden}
 .version strong,.version small {display:block;min-width:0;overflow-wrap:anywhere;color:inherit}
 .version small {margin-top:4px;font-size:12px}
@@ -430,6 +437,10 @@ summary {cursor:pointer}
 .tab-guide {display:grid;gap:12px;margin:0;padding-left:24px;line-height:1.42}
 .tab-guide li {padding-left:4px;text-wrap:pretty}
 .tab-guide li::marker {color:var(--sub)}
+.tab-guide a {color:var(--green);text-underline-offset:3px}
+.tab-guide a:focus-visible {outline:2px solid var(--ink);outline-offset:3px}
+.extension-name {white-space:nowrap}
+.extension-name img {vertical-align:-3px;border-radius:4px}
 .chosen-tab {font-size:15px;font-weight:500;--icon:18px}
 .chosen-tab code {font:inherit;font-weight:400;color:var(--sub)}
 .guide-details {color:var(--sub);font-size:14px}
@@ -519,6 +530,8 @@ progress:indeterminate::-webkit-progress-value,progress[value="0"]::-webkit-prog
   .workspace.has-outline {grid-template-columns:minmax(0,1fr)}
   .workspace .outline {position:static;max-height:360px}
   .workspace .outline.structure {max-height:75dvh}
+  .structure .aside-title {justify-content:flex-start;padding:4px 4px 8px 12px}
+  .structure .close-outline {display:inline-flex;margin-left:auto}
   .workspace:not(.history) .outline {order:0}
   .outline .line .line-buttons {visibility:visible}
   .viewbar {top:2px}
@@ -606,7 +619,6 @@ progress:indeterminate::-webkit-progress-value,progress[value="0"]::-webkit-prog
   .change .split .narrow-only {display:block}
   .viewbar h2 {font-size:17px}
   .viewbar .wrap {gap:4px}
-  .first-block {padding:24px}
 }
 @media (max-width:375px) {
   .grid {grid-template-columns:minmax(0,1fr)}

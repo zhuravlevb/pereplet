@@ -415,10 +415,11 @@ export function connectView() {
         <button type="submit" class="primary">${t('Подключить', 'Connect')}</button>
       </form>
       <div id="connection-error" role="alert" class="warning">${failed ? explain(s.error) : nothing}</div>
-      <div class="row wrap">
-        ${s.key && failed ? btn('refresh-cw', t('Проверить ещё раз', 'Retry'), nav.home, 'quiet') : nothing}
-        ${btn('info', t('Как запустить Pereplet', 'How to start Pereplet'), nav.settings, 'quiet')}
-      </div>
+      ${s.key && failed ? btn('refresh-cw', t('Проверить ещё раз', 'Retry'), nav.home, 'quiet') : nothing}
+      <details class="start-help">
+        <summary>${t('Как запустить Pereplet', 'How to start Pereplet')}</summary>
+        ${nav.startup()}
+      </details>
       <section class="offline-options">
         <h2>${t('Просмотр без подключения', 'Offline preview')}</h2>
         <button type="button" class="welcome-demo" @click=${() => openOffline()}>

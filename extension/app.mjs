@@ -30,6 +30,7 @@ import {
   openProject,
   changePage,
   closeComparison,
+  toggleOutline,
 } from './project.mjs'
 import {
   activityView,
@@ -181,8 +182,15 @@ function browserSettings(start) {
     ${s.ready ? btn('refresh-cw', t('Проверить подключение', 'Check connection'), refreshTools, 'quiet') : nothing}
   `
 }
+const start = windows ? '.\\start.bat' : './start.sh'
+function startup() {
+  return html`<p>${t(
+    'Запустите Docker. Выполните команду в папке Pereplet. Терминал покажет путь к файлу extension.key.',
+    'Start Docker and run this command in the Pereplet folder. The terminal will show the path to extension.key.',
+  )}</p>
+        ${command(start)}`
+}
 function settingsView() {
-  const start = windows ? '.\\start.bat' : './start.sh'
   const changeKey = html`<form class="key-form" @submit=${(e) => {
     e.preventDefault()
     connect(e.target.elements.key.value)
@@ -210,11 +218,7 @@ function settingsView() {
         <summary>${l('server')}<small>${s.ready ? l('online') : l('offline')}</small>${icon('chevron-down')}</summary>
         <div class="notes">
         ${textStatus('127.0.0.1:8765', s.ready, l('offline'))}
-        <p>${t(
-          'Запустите Docker. Выполните команду в папке Pereplet. Терминал покажет путь к файлу extension.key.',
-          'Start Docker and run this command in the Pereplet folder. The terminal will show the path to extension.key.',
-        )}</p>
-        ${command(start)}
+        ${startup()}
         ${s.ready ? html`<details class="config-details"><summary>${t('Изменить ключ', 'Change key')}</summary>${changeKey}</details>` : changeKey}
         ${
           s.key
@@ -312,12 +316,16 @@ function draw() {
     loading,
   }[s.view]
   if (s.view === 'library' && s.ready) filters()
-  document.title =
-    (s.view === 'project'
-      ? s.doc.meta.title
-      : l(s.view === 'move' ? 'transfer' : s.view === 'loading' ? 'library' : s.view)) + ' | Pereplet'
+  const lastStep = root.querySelector('.move h1')
   render(html`${header()}${view()}`, root)
   typeset(root)
+  const step = root.querySelector('.move h1')
+  const title = s.view === 'project' ? s.doc.meta.title : l(s.view === 'loading' ? 'library' : s.view)
+  document.title = (step?.textContent || title) + ' | Pereplet'
+  if (step && step !== lastStep) {
+    step.focus({ preventScroll: true })
+    window.scrollTo(0, 0)
+  }
 }
 Object.assign(nav, {
   render: draw,
@@ -325,6 +333,7 @@ Object.assign(nav, {
   home,
   connect,
   settings,
+  startup,
   journal,
   saveChanges,
   open: openProject,
@@ -338,10 +347,14 @@ theme.addEventListener('change', () => {
   draw()
 })
 matchMedia('(max-width: 810px)').addEventListener('change', ({ matches }) => {
-  // Keep keyboard focus on the active block when resizing the window.
-  if (matches && document.activeElement?.closest('.structure')) return
+  // Keep the active block available to the keyboard when the sidebar collapses.
+  if (matches && document.activeElement?.closest('.structure .line')) return
+  const transferFocused = document.activeElement?.matches('.transfer-now')
   s.outline = !matches
-  if (s.view === 'project' && s.page === 'preview') draw()
+  if (s.view === 'project' && s.page === 'preview') {
+    draw()
+    if (transferFocused) document.querySelector('.transfer-now')?.focus({ preventScroll: true })
+  }
 })
 window.addEventListener('scroll', closeMenus, { passive: true })
 window.addEventListener('resize', closeMenus)
@@ -361,6 +374,7 @@ document.addEventListener('keydown', (e) => {
       if (s.compare) return closeComparison()
       return act(() => changePage('preview'))
     }
+    if (s.view === 'project' && s.outline && s.doc.blocks.length && innerWidth <= 810) return toggleOutline()
     if (s.view !== 'library' || s.trash) home()
   }
   if (e.key === '/' && s.view === 'library' && !e.target.matches('input,textarea')) {
