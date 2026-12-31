@@ -375,6 +375,7 @@ export function openOffline(load = false) {
     s.zoom = 0
     s.versions = []
     nav.render()
+    window.scrollTo(0, 0)
   }
   if (!load) return open(normalize(sample.doc), new Map(Object.entries(sample.pictures)), sample.cover)
   pick('.json,.gif,.png,.jpg,.jpeg,.wav,.mp3,.glb,.fbx', false, true, (files) =>
@@ -424,7 +425,7 @@ export function connectView() {
         <h2>${t('Просмотр без подключения', 'Offline preview')}</h2>
         <button type="button" class="welcome-demo" @click=${() => openOffline()}>
           <img src=${sample.pictures['field.png']} alt="">
-          <span><small>${t('Открыть пример', 'View sample')}</small>${sample.doc.title}</span>
+          <span>${sample.doc.title}<small>${t('Открыть пример', 'View sample')}</small></span>
         </button>
         ${btn('folder-open', t('Открыть файл .hse.json', 'Open .hse.json file'), () => openOffline(true), 'quiet')}
       </section>

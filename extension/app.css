@@ -222,7 +222,7 @@ option {color:var(--ink);background:var(--surface)}
 .welcome-demo {display:flex;justify-content:flex-start;gap:16px;text-align:left;background:var(--surface);
       border-radius:var(--radius);width:100%;margin-block:16px 8px;padding:12px 16px 12px 12px}
 .welcome-demo img {width:clamp(64px,18vw,104px);border-radius:4px}
-.welcome-demo small {margin-bottom:4px;font-weight:400}
+.welcome-demo small {margin-top:4px;font-weight:400}
 .import-choice {justify-content:space-between;flex-wrap:wrap;overflow-wrap:anywhere}
 .import-choice .quiet {font-size:14px}
 .key-form {display:flex;gap:var(--unit);align-items:flex-end}

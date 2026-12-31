@@ -514,7 +514,7 @@ function versions() {
 export function projectLabel() {
   const { doc, offline } = s
   return html`<div class="row doc-label">
-    ${ib('arrow-left', l('library'), nav.home, 'go-home')}
+    ${ib('arrow-left', offline ? t('Вернуться к подключению', 'Back to connection') : l('library'), nav.home, 'go-home')}
     <h1 title=${doc.meta.title}>${typesetText(doc.meta.title)}</h1>
     ${!offline ? cardMenu(doc, () => act(() => openProject(doc))) : nothing}
     ${
