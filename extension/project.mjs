@@ -1,5 +1,6 @@
+import { guard } from 'lit-html/directives/guard.js'
 import { api } from './api.mjs'
-import { labels as l, t, date, bytes, count, blockLabel, language, explain } from './i18n.mjs'
+import { labels as l, t, date, bytes, blockLabel, language, explain } from './i18n.mjs'
 import {
   s,
   nav,
@@ -48,14 +49,24 @@ export async function openProject(ref, scrollTo = 0) {
     zoom: 0,
     phone: false,
     transfer: null,
-    outline: innerWidth >= 810,
+    previewPosition: null,
+    outline: innerWidth > 810,
   })
   nav.render()
   if (scrollTo) requestAnimationFrame(() => reveal(scrollTo))
   else window.scrollTo(0, 0)
 }
 export async function changePage(page) {
+  if (s.page === 'preview') {
+    s.previewPosition = {
+      top: window.scrollY,
+      zoom: s.zoom,
+      left: document.querySelector('.paper-scroll')?.scrollLeft || 0,
+      outline: document.querySelector('.structure nav')?.scrollTop || 0,
+    }
+  }
   if (page === 'preview') {
+    s.transfer = null
     const images = s.shown === s.doc ? s.images : await loadImages(s.doc)
     release(images)
     s.shown = s.doc
@@ -65,7 +76,15 @@ export async function changePage(page) {
   } else if (page === 'versions') await inspectVersion(s.versions[0].sha)
   else if (page === 'transfer') await nav.prepareTransfer()
   s.page = page
-  window.scrollTo(0, 0)
+  const position = s.previewPosition
+  if (page !== 'preview' || !position) return window.scrollTo(0, 0)
+  s.zoom = position.zoom
+  requestAnimationFrame(() => {
+    if (s.view !== 'project' || s.page !== 'preview' || s.previewPosition !== position) return
+    document.querySelector('.structure nav')?.scrollTo(0, position.outline)
+    document.querySelector('.paper-scroll')?.scrollTo(position.left, 0)
+    window.scrollTo(0, position.top)
+  })
 }
 export function saveChanges(doc) {
   const paths = doc.changed
@@ -91,12 +110,17 @@ export function preview(doc, images, onBlock = null, compact = false, original =
 }
 function reveal(i) {
   s.selected = i
+  if (innerWidth <= 810) s.outline = false
   nav.render()
   document.querySelector('.sheet pereplet-preview')?.reveal(i)
-  if (innerWidth < 810) {
-    s.outline = false
-    nav.render()
-  }
+}
+export function toggleOutline() {
+  s.outline = !s.outline
+  nav.render()
+  if (innerWidth > 810) return
+  const target = document.querySelector(s.outline ? '.structure .close-outline' : '.outline-toggle')
+  target?.focus({ preventScroll: true })
+  if (s.outline) document.querySelector('.structure')?.scrollIntoView({ block: 'start' })
 }
 function showAppearance() {
   if (s.doc.changed.length) return saveChanges(s.doc)
@@ -274,8 +298,10 @@ function handle(doc, i) {
 }
 function outline() {
   const blocks = s.doc.blocks
-  return html`<aside class="outline structure">
-    <div class="row aside-title"><h2>${t('Структура', 'Outline')}</h2><span class="muted">${blocks.length}</span></div>
+  return html`<div class="outline structure">
+    <div class="row aside-title"><h2>${t('Структура', 'Outline')}</h2><span class="muted">${blocks.length}</span>
+      ${ib('x', t('Скрыть список блоков', 'Hide block list'), toggleOutline, 'close-outline')}
+    </div>
     ${!s.offline && blocks.length > 1 ? html`<span id="grip-help" hidden>${t('Перетащите блок мышью, нажмите на ручку и выберите место или используйте стрелки вверх и вниз.', 'Drag the block, click to choose a position, or use the up and down arrow keys.')}</span>` : nothing}
     <nav aria-label=${t('Блоки презентации', 'Presentation blocks')}>${blocks.map(
       (b, i) => html`<div class="line ${s.selected === i ? 'selected' : ''}">
@@ -296,14 +322,20 @@ function outline() {
         : html`
       ${btn('plus', t('Добавить блок', 'Add block'), () => editBlock(blocks.length, true), 'flat', blocks.length >= 100)}
       ${blocks.length ? validation() : nothing}
-      ${transferButton()}`
+      ${previewAction()}`
     }
-  </aside>`
+  </div>`
 }
-function transferButton() {
-  const doc = s.doc
-  const go = () => act(() => (doc.changed.length ? saveChanges(doc) : changePage('transfer')))
-  return btn('arrow-left-right', t('Перенести', 'Transfer'), go, 'primary transfer-now', !doc.blocks.length)
+function previewAction() {
+  if (s.doc.changed.length) return nothing
+  if (!s.doc.blocks.length)
+    return btn('plus', t('Добавить блок', 'Add block'), () => editBlock(0, true), 'primary add-first')
+  return btn(
+    'arrow-right',
+    t('Перенести', 'Transfer'),
+    () => act(() => changePage('transfer')),
+    'primary transfer-now',
+  )
 }
 function zoomControls() {
   return html`<div class="row zoom">
@@ -348,15 +380,9 @@ function viewSheet(doc, edit = false) {
       ? 'width:' + s.zoom + '%;max-width:none'
       : ''
   return html`<div class="paper-scroll"><div class="sheet" style=${size}>
-    ${preview(data, s.images, edit ? (i) => editBlock(i) : null, false, s.page === 'versions', phone)}
-    ${
-      !data.blocks.length
-        ? html`<div class="empty first-block">
-        <p>${t('Соберите презентацию с локальным агентом или добавьте первый блок.', 'Use your local agent or add the first block here.')}</p>
-        ${edit ? btn('plus', t('Добавить блок', 'Add block'), () => editBlock(0, true), 'primary') : nothing}
-        </div>`
-        : nothing
-    }
+    ${guard([doc, s.images, edit, s.page, phone, language()], () =>
+      preview(data, s.images, edit ? (i) => editBlock(i) : null, false, s.page === 'versions', phone),
+    )}
     </div></div>`
 }
 
@@ -435,22 +461,28 @@ function comparison() {
     }
   </div>`
 }
+export function closeComparison() {
+  s.compare = null
+  s.compareImages = null
+  release(s.images)
+  nav.render()
+}
 function versions() {
   const current = s.shown.version
   const index = s.versions.findIndex((v) => v.sha === current)
   return html`<section class="workspace has-outline history">
-    <aside class="outline">
+    <div class="outline">
       <div class="row aside-title"><h2>${l('versions')}</h2><span class="muted">${s.versions.length}</span></div>
-      <nav class="timeline">${s.versions.map(
+      <nav class="timeline" aria-label=${l('versions')}>${s.versions.map(
         (
           v,
-        ) => html`<button type="button" aria-current=${v.sha === current ? 'true' : 'false'} class="version ${v.sha === current ? 'selected' : ''}"
+        ) => html`<button type="button" aria-current=${v.sha === current ? 'true' : 'false'} title=${v.sha} class="version ${v.sha === current ? 'selected' : ''}"
         @click=${() => act(() => inspectVersion(v.sha))}>
          <span class="v-num">${number(v.sha)}</span>
-         <span><strong>${v.title}</strong><small>${date(v.date, true)}</small><small>${v.sha.slice(0, 8)}</small></span>
+         <span><strong>${v.title}</strong><small>${date(v.date, true)}</small></span>
        </button>`,
       )}</nav>
-    </aside>
+    </div>
     <div class="canvas">
       <div class="row viewbar wrap">
         <h2>${versionLabel(current)}</h2>
@@ -467,12 +499,7 @@ function versions() {
               (v) => act(() => compareWith(v || null)),
               t('Сравнить с', 'Compare with'),
             )}
-            ${ib('x', l('close'), () => {
-              s.compare = null
-              s.compareImages = null
-              release(s.images)
-              nav.render()
-            })}`
+            ${ib('x', l('close'), closeComparison)}`
               : btn('git-compare', t('Сравнить', 'Compare'), () =>
                   act(() => compareWith(index === 0 ? s.versions[1]?.sha : null)),
                 )
@@ -484,40 +511,37 @@ function versions() {
     </div>
   </section>`
 }
+export function projectLabel() {
+  const { doc, offline } = s
+  return html`<div class="row doc-label">
+    ${ib('arrow-left', offline ? t('Вернуться к подключению', 'Back to connection') : l('library'), nav.home, 'go-home')}
+    <h1 title=${doc.meta.title}>${typesetText(doc.meta.title)}</h1>
+    ${!offline ? cardMenu(doc, () => act(() => openProject(doc))) : nothing}
+    ${
+      offline || !doc.changed.length
+        ? html`<span class="row muted saved" role="status">
+      ${offline ? t('Локальный просмотр', 'Offline preview') : html`${icon('check')}${l('clean')}`}
+    </span>`
+        : nothing
+    }
+  </div>`
+}
+export function projectAction() {
+  if (s.offline) return nothing
+  const toVersions = s.page === 'preview'
+  return btn(
+    toVersions ? 'history' : 'eye',
+    l(toVersions ? 'versions' : 'preview'),
+    () => act(() => changePage(toVersions ? 'versions' : 'preview')),
+    'quiet version-action',
+  )
+}
 export function projectView() {
   const doc = s.doc
+  const hasBlocks = !!doc.blocks.length
+  const showOutline = hasBlocks && s.outline
+  if (s.page === 'transfer') return nav.transferView()
   return html`<main class="project container">
-    <div class="project-heading">
-      <div class="row doc-label">
-        ${ib('arrow-left', l('library'), nav.home, 'surface')}
-        <div><h1>${typesetText(doc.meta.title)}</h1>
-          <div class="muted meta-pair" role="status"><span>${count(doc.blocks.length)}</span>
-            ${
-              s.offline
-                ? t('Локальный просмотр', 'Offline preview')
-                : doc.changed.length
-                  ? l('dirty')
-                  : html`<span>${l('clean')}</span><code>${doc.head.slice(0, 8)}</code>`
-            }</div></div>
-        ${!s.offline ? cardMenu(doc) : nothing}
-      </div>
-      ${
-        !s.offline
-          ? html`<div class="row tabs">
-        ${[
-          ['preview', 'eye'],
-          ['versions', 'history'],
-          ['transfer', 'arrow-left-right'],
-        ].map(
-          ([key, shape]) => html`
-          <button type="button" class=${key === s.page ? 'selected' : ''} aria-pressed=${s.page === key}
-            @click=${() => act(() => changePage(key))}>${icon(shape)}${l(key)}</button>`,
-        )}
-        ${ib('refresh-cw', l('refresh'), () => act(() => openProject(doc)), 'surface')}
-      </div>`
-          : nothing
-      }
-    </div>
     ${
       doc.changed.length
         ? html`<div class="row dirty-note wrap">
@@ -526,20 +550,21 @@ export function projectView() {
         : nothing
     }
     ${
-      s.page === 'transfer'
-        ? nav.transferView()
-        : s.page === 'versions'
-          ? versions()
-          : html`
-      <section class="workspace ${s.outline ? 'has-outline' : ''}">
-        ${s.outline ? outline() : nothing}
+      s.page === 'versions'
+        ? versions()
+        : html`
+      <section class="workspace ${showOutline ? 'has-outline' : ''}">
+        ${showOutline ? outline() : nothing}
         <div class="canvas">
           <div class="row viewbar">
             <div class="row view-switch">
-            ${ib(s.outline ? 'panel-left-close' : 'panel-left-open', t('Структура', 'Outline'), () => {
-              s.outline = !s.outline
-              nav.render()
-            })}
+            ${
+              hasBlocks
+                ? html`<button type="button" class="outline-toggle" aria-expanded=${s.outline}
+                 aria-label=${t('Блоки', 'Blocks')} title=${s.outline ? t('Скрыть список блоков', 'Hide block list') : t('Показать список блоков', 'Show block list')}
+                 @click=${toggleOutline}>${icon(s.outline ? 'panel-left-close' : 'panel-left-open')}<span>${t('Блоки', 'Blocks')}</span></button>`
+                : nothing
+            }
             ${ib(
               s.phone ? 'monitor' : 'smartphone',
               s.phone ? t('Вид на компьютере', 'Desktop view') : t('Вид на телефоне', 'Mobile view'),
@@ -555,15 +580,20 @@ export function projectView() {
             ${
               !s.offline
                 ? html`<div class="row paper-tools">
-                ${ib('type', typographyLabel(), () => reviewTypography(openProject, saveChanges), '', !doc.validation.valid)}
-                <button type="button" class="appearance-open" title=${l('appearance')} aria-label=${l('appearance')} @click=${showAppearance}>
+                ${
+                  hasBlocks
+                    ? html`<button type="button" class="paper-action" aria-label=${typographyLabel()} title=${typographyLabel()}
+                  ?disabled=${!doc.validation.valid} @click=${() => reviewTypography(openProject, saveChanges)}>
+                  ${icon('type')}<span>${typographyLabel()}</span></button>`
+                    : nothing
+                }
+                <button type="button" class="paper-action appearance-open" title=${l('appearance')} aria-label=${l('appearance')} @click=${showAppearance}>
                 ${icon('palette')}<span>${l('appearance')}</span></button>
-                ${ib('folder-open', l('folder'), () => nav.path(doc))}
               </div>`
                 : html`<span></span>`
             }
           </div>
-          ${!s.outline && !s.offline ? transferButton() : nothing}
+          ${!showOutline && !s.offline ? previewAction() : nothing}
           ${viewSheet(doc, !s.offline)}
         </div>
       </section>`

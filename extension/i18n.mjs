@@ -69,7 +69,7 @@ export const labels = (key) =>
     dark: t('Тёмная', 'Dark'),
     light: t('Светлая', 'Light'),
     auto: t('Системная', 'System'),
-    search: t('Найти презентацию', 'Find a presentation'),
+    search: t('Поиск презентаций', 'Search presentations'),
     new: t('Новая презентация', 'New presentation'),
     refresh: t('Обновить', 'Refresh'),
     actions: t('Действия', 'Actions'),

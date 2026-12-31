@@ -108,7 +108,7 @@ export function chartField(block) {
       <div class="table-editor">
         <table aria-label=${t('Данные диаграммы', 'Chart data')}>
           <thead>
-            <tr><th></th>${grid[0].map(
+            <tr><td></td>${grid[0].map(
               (val, j) => html`<th scope="col">
               <div class="row">${String.fromCharCode(65 + j)}${
                 j && cols > 2
@@ -120,11 +120,11 @@ export function chartField(block) {
               }</div>
             </th>`,
             )}</tr>
-            <tr><th></th>${grid[0].map((val, j) => html`<th>${cell(val, 0, j)}</th>`)}</tr>
+            <tr><td></td>${grid[0].map((val, j) => html`<th scope="col">${cell(val, 0, j)}</th>`)}</tr>
           </thead>
           <tbody>${grid.slice(first, first + pageSize).map(
             (row, idx) => html`<tr>
-            <th scope="row">${ib(
+            <th scope="row" aria-label=${t('Строка ', 'Row ') + (first + idx)}>${ib(
               'x',
               t('Удалить строку ', 'Remove row ') + (first + idx),
               () => {

@@ -1,4 +1,5 @@
 import { api, transport } from './api.mjs'
+import { linkedDrafts, resetReview, stepNumber, targetChoice } from './transfer-flow.mjs'
 import { downloadCover, swatch } from './appearance.mjs'
 import { printVersion, typesetText } from './typesetter.mjs'
 import { typographyChoice, typographyDiff } from './typography-view.mjs'
@@ -40,27 +41,21 @@ import {
   notice,
   destination,
   chooseLibrary,
-  back,
   urlOf,
 } from './ui.mjs'
 
 const store = new ModelStore()
 const keyOf = (mode, id) => mode + ':' + id
 const last = (id) => '…' + id?.slice(-8)
-const jobTitle = (job) => (job.target.startsWith('model:') ? l('model') : 'HSE Design')
+const testDraft = () => t('Пробный черновик', 'Test draft')
+const jobTitle = (job) => (job.target.startsWith('model:') ? testDraft() : 'HSE Design')
 const targetLabel = (target) =>
-  target.startsWith('model:') ? l('model') + ' ' + last(target) : 'HSE Design ' + last(target)
-const modeLabel = (mode) => (mode === 'model' ? l('model') : 'HSE Design')
-const versionOptions = () =>
-  s.versions.map((v, i) => [v.sha, s.versions.length - i + '. ' + v.title + ' (' + v.sha.slice(0, 8) + ')'])
-const bindingHint = () =>
-  t(
-    'Войдите на hsedesign.ru, откройте нужную работу и нажмите значок Pereplet в этой вкладке.',
-    'Sign in at hsedesign.ru, open the project and click the Pereplet icon on that tab.',
-  )
+  target.startsWith('model:') ? testDraft() + ' ' + last(target) : 'HSE Design ' + last(target)
+const modeLabel = (mode) => (mode === 'model' ? testDraft() : 'HSE Design')
+const versionOptions = () => s.versions.map((v, i) => [v.sha, s.versions.length - i + '. ' + v.title])
 const modelHint = () =>
   t(
-    'Пробный черновик хранится только в этом браузере. На HSE Design он не появится.',
+    'Пробный черновик останется в этом браузере. На HSE Design ничего не изменится.',
     'This test draft stays in your browser. It will not appear on HSE Design.',
   )
 function getEditor(mode, id) {
@@ -69,53 +64,83 @@ function getEditor(mode, id) {
   return { model: false, id, send: boundSend(chrome, s.binding, inEditor) }
 }
 const initial = (kind, mode) => ({
+  ...resetReview(),
   kind,
   mode,
+  origin: s.view,
   library: chooseLibrary(),
-  step: 'select',
-  choices: {},
   thumbnails: new Map(),
-  selected: null,
   typography: true,
   autoCover: true,
   autoColor: true,
   doc: kind === 'pull' ? null : s.doc,
-  editing: false,
 })
-
 export async function prepareTransfer() {
   s.models = await store.list()
-  const link = s.links.find((v) => v.target === keyOf('hse', s.binding?.id)) || s.links[0]
-  const mode = link ? link.target.split(':')[0] : 'hse'
-  s.transfer = initial(link && !link.common.partial ? 'sync' : 'push', mode)
-  if (link) s.transfer.selected = link.target.split(':')[1]
-  refreshChoice()
-}
-function refreshChoice() {
-  const m = s.transfer
-  m.choices = {}
-  m.plan = null
-  m.error = null
-  m.stop = false
-  m.step = 'select'
-  if (m.kind === 'push' && m.mode === 'model') m.selected = uid()
-  else if (m.mode === 'hse') m.selected = s.binding?.id
-  else if (m.kind === 'pull')
-    m.selected = s.models.some((item) => item.id === m.selected) ? m.selected : s.models[0]?.id
-  else
-    m.selected = s.links
-      .find((item) => item.target.startsWith('model:') && !item.common.partial)
-      ?.target.split(':')[1]
+  const choice = targetChoice(s)
+  toast('')
+  s.transfer = { ...initial(choice.kind, choice.mode), ...choice }
 }
 export function pull(mode = 'hse', id = null) {
   return act(async () => {
     s.models = await store.list()
+    const choice = targetChoice(s, { mode, kind: 'pull', selected: id })
+    s.transfer = { ...initial('pull', mode), ...choice }
     s.view = 'move'
-    s.transfer = initial('pull', mode)
-    s.transfer.selected = id
-    refreshChoice()
-    window.scrollTo(0, 0)
   })
+}
+function switchTarget(mode, kind, selected) {
+  const m = s.transfer
+  const choice = targetChoice(s, { mode, kind: m.kind === 'pull' ? 'pull' : kind, selected })
+  toast('')
+  // Replacing the selection also invalidates checks in progress on the old tab.
+  s.transfer = { ...m, ...resetReview(), ...choice, doc: choice.kind === 'sync' ? s.doc : m.doc }
+  nav.render()
+}
+export function bindingChanged() {
+  const m = s.transfer
+  if (s.running || m?.mode !== 'hse' || m.step === 'run') return
+  if (m.step === 'resume') {
+    m.confirmRemove = false
+    m.error = t(
+      'Вкладка редактора изменилась. Вернитесь в журнал и снова проверьте черновик.',
+      'The editor tab has changed. Return to Activity and check the draft again.',
+    )
+    return
+  }
+  switchTarget('hse')
+}
+export function previousStep() {
+  const m = s.transfer
+  if (s.running || s.busy || !m) return
+  toast('')
+  if (m.step === 'run') return nav.home()
+  if (m.step === 'review') {
+    Object.assign(m, resetReview())
+    nav.render()
+    return
+  }
+  if (m.step === 'resume' || m.origin === 'journal') return journal()
+  if (s.view !== 'project') return nav.home()
+  return act(async () => {
+    await nav.changePage('preview')
+    requestAnimationFrame(() => document.querySelector('.transfer-now')?.focus({ preventScroll: true }))
+  })
+}
+export function previousButton() {
+  const m = s.transfer
+  if (m.step === 'run' && !s.running) return btn('arrow-left', l('library'), previousStep, 'quiet back')
+  if (m.step === 'run')
+    return html`<span class="row brand"><img src="./icon48.png" width="28" height="28" alt="">Pereplet</span>`
+  const label =
+    m.step === 'review'
+      ? l('back')
+      : m.step === 'resume' || m.origin === 'journal'
+        ? l('journal')
+        : s.view === 'project'
+          ? l('preview')
+          : l('library')
+  return btn('arrow-left', label, previousStep, 'quiet back', !!m.checking)
 }
 async function loadChoices(m, plan) {
   const { job } = plan
@@ -148,8 +173,13 @@ async function loadChoices(m, plan) {
 }
 async function preparePlan() {
   const m = s.transfer
+  const entering = m.step === 'select'
   m.error = null
+  m.confirmRemove = false
+  m.checking = true
+  nav.render()
   try {
+    if (m.mode === 'model' && m.kind === 'push' && !m.selected) m.selected = uid()
     m.editor = getEditor(m.mode, m.selected)
     const common =
       m.kind === 'sync' ? s.links.find((item) => item.target === keyOf(m.mode, m.selected))?.common : null
@@ -164,53 +194,26 @@ async function preparePlan() {
       cover: m.autoCover,
       background: m.autoColor,
     })
+    if (m !== s.transfer) return
     if (
       m.plan &&
       (m.plan.job.body.expected?.stamp !== plan.job.body.expected?.stamp ||
         !sameAppearance(m.plan.job.body.expected?.appearance, plan.job.body.expected?.appearance))
     ) {
-      refreshChoice()
+      Object.assign(m, resetReview())
       throw Error('stale')
     }
     await loadChoices(m, plan)
+    if (m !== s.transfer) return
     m.plan = plan
-    m.confirmRemove = false
     m.step = 'review'
+    if (entering) toast('')
   } catch (e) {
     m.error = explain(e)
+    if (m === s.transfer) requestAnimationFrame(() => document.querySelector('.check-error')?.focus())
+  } finally {
+    m.checking = false
   }
-}
-function switchMode(mode) {
-  const m = s.transfer
-  m.mode = mode
-  if (m.kind !== 'pull') {
-    m.kind = s.links.some((link) => link.target.startsWith(mode + ':') && !link.common.partial)
-      ? 'sync'
-      : 'push'
-    m.doc = s.doc
-  }
-  refreshChoice()
-  nav.render()
-}
-function chooseTab(m) {
-  const title = m.typography ? typesetText(m.doc?.meta.title) : m.doc?.meta.title
-  const push = m.kind === 'push'
-  dialog(
-    push
-      ? t('Откройте пустой черновик', 'Choose an empty draft')
-      : t('Выберите проект на HSE Design', 'Choose a project on HSE Design'),
-    html`
-       ${
-         push
-           ? html`<p>${t('Войдите на hsedesign.ru и создайте пустой черновик с этим названием.', 'Sign in at hsedesign.ru and create an empty draft with this title.')}</p>
-         <strong class="draft-title" data-verbatim>${title}</strong>
-         <p>${t('На вкладке черновика нажмите значок Pereplet в панели браузера. Затем проверьте список блоков.', 'Open the draft and click Pereplet in the browser toolbar. Then return here to review the transfer.')}</p>`
-           : html`<p>${bindingHint()}</p>`
-       }
-      `,
-    push ? t('Скопировать название', 'Copy title') : l('ok'),
-    () => (push ? clipboard(title) : undefined),
-  )
 }
 function appearanceHelp(m) {
   if (m.mode === 'model') return nothing
@@ -254,8 +257,8 @@ function appearanceHelp(m) {
   const helpCover = cover?.valid && !planned('siteCover')
   const helpColor = background && !planned('siteColor') && card?.color !== background
   if (!helpCover && !helpColor) return nothing
-  return html`<div class="surface-pane notes manual-appearance">
-    <h3>${l('appearance')}</h3>
+  return html`<div class="stack notes manual-appearance">
+    <h2>${l('appearance')}</h2>
     ${
       helpCover
         ? html`${
@@ -289,7 +292,7 @@ function appearanceHelp(m) {
               ? change(
                   'autoColor',
                   t(
-                    'Задать цвет вместо белого фона, если редактор это позволяет',
+                    'Заменить белый фон цветом презентации, если редактор это позволяет',
                     'Set the page color if the background is white and the editor allows it',
                   ),
                 )
@@ -304,159 +307,211 @@ function appearanceHelp(m) {
     }
   </div>`
 }
-function selection(m) {
-  const linked = s.links.filter((link) => link.target.startsWith(m.mode + ':') && !link.common.partial)
-  const model = m.mode === 'model'
-  const canStart =
-    (!model || m.selected) &&
-    (m.kind === 'pull' ? m.library : m.doc.validation.valid && !m.doc.changed.length)
-  const review =
-    m.kind === 'pull'
-      ? t('Проверить перед сохранением', 'Review before saving')
-      : m.kind === 'sync'
-        ? l('sync')
-        : model
-          ? t('Перенести в локальную модель', 'Transfer to local model')
-          : t('Перенести в HSE Design', 'Transfer to HSE Design')
-  const hint =
-    !model && !m.selected
-      ? m.kind === 'push'
-        ? t(
-            'Сначала выберите пустой черновик. По кнопке откроется инструкция.',
-            'You need an empty draft first. This button shows how to select one.',
+function draftName(m) {
+  const title = m.typography ? typesetText(m.doc.meta.title) : m.doc.meta.title
+  const waiting = m.mode === 'hse' && !m.selected && m.kind === 'push'
+  return html`<div class="row draft-line">
+    <div><strong class="draft-title" data-verbatim>${title}</strong>
+      <small>${count(m.doc.blocks.length)}</small></div>
+    ${
+      m.mode === 'hse' && m.kind === 'push'
+        ? btn(
+            'copy',
+            t('Скопировать название', 'Copy title'),
+            () => clipboard(title),
+            waiting ? 'primary' : 'flat',
           )
-        : bindingHint()
-      : t(
-          'Сначала проверьте список изменений. Затем подтвердите перенос.',
-          'Review the changes before you confirm the transfer.',
+        : nothing
+    }
+  </div>`
+}
+function tabGuide(m) {
+  const site = html`<a href="https://hsedesign.ru/" rel="noopener noreferrer" target="_blank">hsedesign.ru</a>`
+  const mark = html`<span class="extension-name"><img src="./icon32.png" width="18" height="18" alt=""> Pereplet</span>`
+  const first =
+    m.kind === 'push'
+      ? t(
+          html`В профиле на ${site} нажмите «Создать проект». Вставьте название и оставьте черновик пустым.`,
+          html`Choose Create project in your profile on ${site}. Paste the title and leave the draft empty.`,
         )
-  return html`<div class="transfer-grid">
-    <article class="transfer-main surface-pane">
-      <div>
-        <h2>${m.kind === 'pull' ? modeLabel(m.mode) : 'Pereplet'} ${icon(m.kind === 'sync' ? 'arrow-left-right' : 'arrow-right')}
-          ${m.kind === 'pull' ? 'Pereplet' : modeLabel(m.mode)}</h2>
-      </div>
-      <div class="fields">
-        <div class="segmented">
-         ${['hse', 'model'].map(
-           (
-             mode,
-           ) => html`<button aria-pressed=${m.mode === mode} type="button" class=${m.mode === mode ? 'selected' : ''}
-              @click=${() => switchMode(mode)}>${modeLabel(mode)}</button>`,
-         )}
-        </div>
-        ${
-          m.kind !== 'pull' && linked.length
-            ? options(
-                [
-                  ['sync', l('sync')],
-                  ['push', t('Новый черновик', 'New draft')],
-                ],
-                m.kind,
-                (v) => {
-                  m.kind = v
-                  m.doc = s.doc
-                  refreshChoice()
-                  nav.render()
-                },
-                t('Действие', 'Action'),
-                'wide',
+      : m.kind === 'sync'
+        ? t(
+            html`Откройте на ${site} черновик, в который уже переносили эту презентацию.`,
+            html`On ${site}, open the draft you used for this presentation.`,
+          )
+        : t(
+            html`Откройте в редакторе ${site} презентацию, которую хотите сохранить.`,
+            html`Open the presentation you want to save in the editor on ${site}.`,
+          )
+  return html`<ol class="tab-guide">
+    <li>${first}</li>
+    <li>${t(
+      html`На вкладке редактора нажмите значок ${mark} на панели браузера. Вы вернётесь сюда для проверки.`,
+      html`In the editor tab, click the ${mark} icon on your browser toolbar. You’ll return here to review the draft.`,
+    )}</li>
+  </ol>`
+}
+function draftSource(m, linked) {
+  if (m.mode === 'model') {
+    const drafts = s.models.filter(
+      (d) => m.kind !== 'sync' || linked.some((item) => item.target === keyOf('model', d.id)),
+    )
+    return html`<div class="stack">
+      ${
+        m.kind === 'push'
+          ? nothing
+          : !drafts.length
+            ? notice(
+                t(
+                  'Сначала создайте пробный черновик из презентации.',
+                  'Create a test draft from a presentation first.',
+                ),
               )
-            : nothing
-        }
-        ${
-          m.kind === 'push'
-            ? html`<div class="field"><span>${t('Версия для переноса', 'Version to transfer')}</span>
+            : html`<div class="field"><span>${l('draft')}</span>
           ${options(
-            versionOptions(),
-            m.doc.version || s.doc.head,
-            (v) =>
-              act(async () => {
-                m.doc = v === s.doc.head ? s.doc : await api.open(s.doc, v)
-                refreshChoice()
-              }),
-            l('versions'),
-            'wide',
-          )}</div>`
-            : nothing
-        }
-        ${
-          model && m.kind !== 'push'
-            ? html`<div class="field"><span>${l('draft')}</span>
-          ${options(
-            s.models
-              .filter((d) => m.kind !== 'sync' || linked.some((item) => item.target === keyOf('model', d.id)))
-              .map((d) => [d.id, d.title + ' (' + last(d.id) + ')']),
+            drafts.map((d) => [d.id, d.title + ' (' + last(d.id) + ')']),
             m.selected,
-            (id) => {
-              m.selected = id
-              nav.render()
-            },
+            (id) => switchTarget('model', m.kind, id),
             l('draft'),
             'wide',
           )}</div>`
-            : nothing
-        }
-        ${
-          m.kind === 'pull'
-            ? destination(m.library, (v) => {
-                m.library = v
-                nav.render()
-              })
-            : typographyChoice(m.typography, (value) => {
-                m.typography = value
-                m.plan = null
-                m.error = null
-                nav.render()
-              })
-        }
-      </div>
-      ${m.error ? notice(m.error, 'warn') : nothing}
-      <div class="stack send-actions">
-        ${canStart ? html`<small>${hint}</small>` : nothing}
-        ${btn(m.kind === 'pull' ? 'folder-down' : m.kind === 'sync' ? 'git-compare' : 'arrow-left-right', review, () => (!model && !m.selected ? chooseTab(m) : act(preparePlan)), 'primary transfer-now', !canStart)}
-        ${m.kind === 'pull' ? btn('arrow-left', l('library'), nav.home, 'quiet') : nothing}
-      </div>
-    </article>
-    <aside class="fields">
-      <div class="surface-pane notes">
-        <span class="row">${icon(model ? 'monitor' : 'globe')}${modeLabel(m.mode)}</span>
-        ${
-          model
-            ? html`<p>${modelHint()}</p>${!m.selected ? notice(t('Сначала создайте черновик из презентации.', 'Create a draft from a presentation first.')) : nothing}`
-            : html`<p>${s.binding ? t('Выбрана вкладка ', 'Selected tab ') + last(s.binding.id) : bindingHint()}</p>
-          ${
-            m.kind === 'push'
-              ? notice(
-                  t(
-                    'Нужен пустой черновик с тем же названием, что и у презентации.',
-                    'Use an empty draft with the same title as your presentation.',
-                  ),
-                )
-              : nothing
-          }`
-        }
-        ${
-          m.kind === 'sync' && !model
+      }
+      <p>${modelHint()}</p>
+    </div>`
+  }
+  if (!m.selected) return tabGuide(m)
+  const mismatch = m.kind === 'sync' && !linked.some((item) => item.target === keyOf('hse', m.selected))
+  return html`<div class="stack">
+    <div class="row chosen-tab">${icon('link-2')} ${t('Выбрана вкладка редактора', 'Editor tab selected')} <code>${last(m.selected)}</code></div>
+    ${
+      mismatch
+        ? notice(
+            t(
+              'Эта работа не связана с презентацией. Выберите связанный черновик или укажите «Новый черновик».',
+              'This draft is not linked to the presentation. Select the linked draft or choose New draft.',
+            ),
+            'warn',
+          )
+        : m.kind === 'push'
+          ? html`<p>${t(
+              'Проверьте, что черновик пуст и название совпадает с названием презентации.',
+              'Check that the draft is empty and its title matches the presentation.',
+            )}</p>`
+          : m.kind === 'sync'
             ? html`<p>${t(
-                'Сохраните правки в редакторе и закройте форму блока. Pereplet сверит черновик с локальной версией.',
-                'Save your edits and close the block form. Pereplet will compare the draft with your local version.',
+                'Сохраните правки в редакторе и закройте форму блока.',
+                'Save your edits and close the block form in the editor.',
               )}</p>`
             : nothing
-        }
+    }
+    <details class="guide-details"><summary>${t('Как выбрать другую вкладку', 'How to select another tab')}</summary>
+      ${tabGuide(m)}
+    </details>
+  </div>`
+}
+const checkError = (m) =>
+  m.error
+    ? html`<div class="check-error" tabindex="-1" role="alert">${notice(m.error, 'warn')}</div>`
+    : nothing
+function transferOptions(m) {
+  if (m.kind === 'pull')
+    return destination(m.library, (id) => {
+      m.library = id
+      m.error = null
+      nav.render()
+    })
+  const version = m.doc.version || s.doc.head
+  const number = s.versions.length - s.versions.findIndex((v) => v.sha === version)
+  return html`<details class="flow-details">
+    <summary>${t('Параметры переноса', 'Transfer options')}
+      <small>${t('Версия ', 'Version ')}${number}</small>${icon('chevron-down')}</summary>
+    <div class="fields">
+    ${
+      m.kind === 'push' && s.versions.length > 1
+        ? html`<div class="field"><span>${t('Версия для переноса', 'Version to transfer')}</span>
+       ${options(
+         versionOptions(),
+         version,
+         (v) =>
+           act(async () => {
+             m.doc = v === s.doc.head ? s.doc : await api.open(s.doc, v)
+             Object.assign(m, resetReview())
+           }),
+         l('versions'),
+         'wide',
+       )}</div>`
+        : nothing
+    }
+    ${typographyChoice(m.typography, (value) => {
+      m.typography = value
+      m.error = null
+      nav.render()
+    })}
+    ${appearanceHelp(m)}
+    </div>
+  </details>`
+}
+function selection(m) {
+  const linked = linkedDrafts(s, m.mode)
+  const model = m.mode === 'model'
+  const pull = m.kind === 'pull'
+  const sync = m.kind === 'sync'
+  const available = !!m.selected || (model && m.kind === 'push')
+  const matched = !sync || linked.some((item) => item.target === keyOf(m.mode, m.selected))
+  const valid = pull ? !!m.library : m.doc.validation.valid && !m.doc.changed.length
+  const review = pull
+    ? t('Проверить перед сохранением', 'Review before saving')
+    : sync
+      ? l('sync')
+      : model
+        ? t('Проверить перенос', 'Review transfer')
+        : t('Проверить черновик', 'Check draft')
+  return html`<article class="surface-pane flow-step transfer-main">
+    <h1 tabindex="-1">${pull ? t('Сохранить в Pereplet', 'Save to Pereplet') : t('Куда перенести презентацию?', 'Where should the presentation go?')}</h1>
+    <div class="fields" ?inert=${m.checking}>
+      <div class="segmented" role="group" aria-label=${pull ? t('Источник', 'Source') : t('Куда перенести', 'Destination')}>
+        ${['hse', 'model'].map(
+          (
+            mode,
+          ) => html`<button aria-pressed=${m.mode === mode} type="button" class=${m.mode === mode ? 'selected' : ''}
+              @click=${() => {
+                if (mode !== m.mode) switchTarget(mode)
+              }}>${modeLabel(mode)}</button>`,
+        )}
       </div>
       ${
-        m.doc
-          ? html`<div class="surface-pane notes">
-        <h3>${m.doc.meta.title}</h3>
-        <span class="muted meta-pair"><span>${count(m.doc.blocks.length)}</span><span>${bytes(m.doc.validation.bytes)}</span></span>
-        ${m.doc.validation.issues.map((i) => notice((i.block !== undefined ? i.block + 1 + ' · ' : '') + t(i.message, explain(i.code)), 'warn'))}
-      </div>`
+        !pull && linked.length
+          ? options(
+              [
+                ['sync', l('sync')],
+                ['push', t('Новый черновик', 'New draft')],
+              ],
+              m.kind,
+              (kind) => switchTarget(m.mode, kind),
+              t('Действие', 'Action'),
+              'wide',
+            )
           : nothing
       }
-      ${appearanceHelp(m)}
-    </aside>
-  </div>`
+      ${m.doc ? draftName(m) : nothing}
+      ${draftSource(m, linked)}
+      ${transferOptions(m)}
+      ${m.doc?.validation.issues.map((i) => notice((i.block !== undefined ? i.block + 1 + ' · ' : '') + t(i.message, explain(i.code)), 'warn'))}
+      ${m.doc?.changed.length ? notice(l('dirty'), 'warn') : nothing}
+    </div>
+    ${checkError(m)}
+    ${
+      available && matched
+        ? html`<div class="stack send-actions">
+      <small>${t(
+        'На следующем шаге вы увидите список изменений. Пока ничего не сохранится.',
+        'Review the changes on the next step before you confirm.',
+      )}</small>
+      ${btn('arrow-right', m.checking ? t('Проверяем…', 'Checking…') : review, () => act(preparePlan), 'primary transfer-now', !valid || m.checking)}
+    </div>`
+        : nothing
+    }
+  </article>`
 }
 const proposedAction = (action) =>
   ({
@@ -472,7 +527,7 @@ const actionName = (m) =>
     : m.kind === 'push'
       ? m.mode === 'hse'
         ? t('Перенести в черновик HSE Design', 'Transfer to HSE Design draft')
-        : t('Перенести в новый черновик', 'Transfer to a new draft')
+        : t('Создать пробный черновик', 'Create test draft')
       : l(m.kind)
 function details(ops, doc, side, m) {
   return html`<ul class="op-list">${ops.map((op) => {
@@ -541,60 +596,76 @@ function review(m) {
   const unresolved = conflicts.some((c) => !c.choice)
   const weight = (field) => bytes(uploads.reduce((sum, row) => sum + (row?.[field] || 0), 0))
   const consent = needsRemovalConsent(plan.observed || job)
-  const ready = plan.ready && !missing && !m.applying && !m.error && (!consent || m.confirmRemove)
-  return html`<div class="transfer-grid">
-    <article class="surface-pane fields review">
-      <h2>${resumable ? t('Проверка перед продолжением', 'Check before resuming') : t('Проверка переноса', 'Review transfer')}</h2>
-      ${
-        resumable
-          ? notice(
-              t(
-                'Pereplet сверил версию с черновиком. Готово ' +
-                  progress.count +
-                  ' из ' +
-                  progress.total +
-                  '.',
-                'Pereplet checked the draft against the saved version. Completed ' +
-                  progress.count +
-                  ' of ' +
-                  progress.total +
-                  '.',
-              ),
-            )
-          : nothing
-      }
-      <div class="stack">
-        <h3 data-verbatim>${b.print?.title || b.desired.title}</h3>
-        ${job.head ? html`<span class="muted">Git <code>${job.head.slice(0, 8)}</code></span>` : nothing}
-        ${m.kind === 'pull' ? html`<p>${t('Новая папка', 'New folder')} <code>${s.caps.libraries.find((x) => x.id === m.library)?.path}</code></p>` : nothing}
+  const ready =
+    plan.ready &&
+    !missing &&
+    !unresolved &&
+    !m.checking &&
+    !m.applying &&
+    !m.error &&
+    (!consent || m.confirmRemove)
+  const pull = m.kind === 'pull'
+  const model = m.mode === 'model'
+  const totalFiles = pull
+    ? b.desired.blocks.reduce(
+        (n, x) => n + (x.files?.length || 0),
+        b.localOps.some((op) => op.action === 'appearance' && op.name) ? 1 : 0,
+      )
+    : files.length
+  const fileLabel = { one: 'файл', few: 'файла', many: 'файлов' }[
+    new Intl.PluralRules('ru').select(totalFiles)
+  ]
+  const sideLabel = (side) =>
+    side === 'local'
+      ? t('Изменения в Pereplet', 'Changes in Pereplet')
+      : model
+        ? t('Изменения в пробном черновике', 'Test draft changes')
+        : t('Изменения в HSE Design', 'HSE Design changes')
+  const coverHelp = appearanceHelp(m)
+  return html`<article class="surface-pane flow-step review">
+    <h1 tabindex="-1">${
+      resumable
+        ? t('Проверьте, что осталось', 'Review remaining changes')
+        : unresolved
+          ? t('Выберите, какие правки оставить', 'Choose which changes to keep')
+          : t('Проверьте изменения', 'Review changes')
+    }</h1>
+    <div class="stack review-summary">
+      <strong class="draft-title" data-verbatim>${b.print?.title || b.desired.title}</strong>
+      <div class="row wrap meta-pair">
+        ${!pull && !resumable && s.versions.length > 1 ? html`<span>${t('Версия ', 'Version ')}${s.versions.length - s.versions.findIndex((v) => v.sha === (m.doc.version || m.doc.head))}</span>` : nothing}
+        <span>${count(b.desired.blocks.length)}</span>
+        ${totalFiles ? html`<span>${totalFiles} ${t(fileLabel, totalFiles === 1 ? 'file' : 'files')}</span>` : nothing}
+        ${stats && files.length && !missing ? html`<span>${weight('bytes')}</span>` : nothing}
       </div>
-      ${b.print ? typographyDiff(b.desired, printVersion(b), true) : nothing}
-      <div class="metrics">
-        <div><small>${resumable ? t('Осталось', 'Remaining') : t('Блоки', 'Blocks')}</small><strong>${resumable ? progress.total - progress.count : b.desired.blocks.length}</strong></div>
-        ${
-          m.kind === 'pull'
-            ? html`<div><small>${t('Файлы', 'Files')}</small><strong>${b.desired.blocks.reduce((n, x) => n + (x.files?.length || 0), b.localOps.some((op) => op.action === 'appearance' && op.name) ? 1 : 0)}</strong></div>`
-            : html`<div><small>${t('Загрузки', 'Uploads')}</small><strong>${files.length}</strong></div>`
-        }
-        ${stats && !missing ? html`<div><small>${t('Для отправки', 'To upload')}</small><strong>${weight('bytes')}</strong></div>` : nothing}
+      <div class="row wrap route">
+        ${pull ? modeLabel(m.mode) : 'Pereplet'} ${icon(m.kind === 'sync' ? 'arrow-left-right' : 'arrow-right')}
+        ${pull ? 'Pereplet' : modeLabel(m.mode)}
+        ${b.expected && !model ? html`<small>${last(job.target)} · ${b.expected.writable ? t('Черновик доступен', 'Draft available') : t('Только чтение', 'Read only')}</small>` : nothing}
       </div>
-      ${
-        missing
-          ? notice(explain('missing_media'), 'warn')
-          : files.length
-            ? html`<details class="file-summary">
-        <summary>${t('Файлы для отправки', 'Files to upload')} (${files.length})</summary>
-        <p>${t('До сжатия', 'Before compression')} ${weight('original_bytes')}</p>
-        <ul class="op-list">${uploads.map((file) => html`<li><span>${file.name}</span><span>${bytes(file.bytes)}</span></li>`)}</ul>
-      </details>`
-            : nothing
-      }
+      ${pull ? html`<p>${t('Новая папка в ', 'New folder in ')}<code>${s.caps.libraries.find((x) => x.id === m.library)?.path}</code></p>` : nothing}
+    </div>
+    ${
+      resumable
+        ? notice(
+            t(
+              'Готово ' + progress.count + ' из ' + progress.total + '. Эти операции не повторятся.',
+              'Already completed ' +
+                progress.count +
+                ' of ' +
+                progress.total +
+                '. These actions won’t be repeated.',
+            ),
+          )
+        : nothing
+    }
+    ${b.skipped.map((item) => notice(t('Пропустим блок ', 'Skipping block ') + (item.index + 1) + ' · ' + item.style + ' · ' + explain(item.reason), 'warn'))}
       ${conflicts.map(
         (c) => html`<div class="fields conflict">
-        <h3>${c.kind === 'block' ? t('Два варианта блока', 'Two versions of this block') : c.kind === 'delete' ? t('Один вариант удалён', 'One version was deleted') : l(c.kind)}</h3>
+        <h2>${c.kind === 'block' ? t('Два варианта блока', 'Two versions of this block') : c.kind === 'delete' ? t('Один вариант удалён', 'One version was deleted') : l(c.kind)}</h2>
         <div class="split">${['local', 'remote'].map(
           (source) => html`
-          <button type="button" aria-pressed=${c.choice === source} class="decision ${c.choice === source ? 'selected' : ''}"
+          <button type="button" ?disabled=${m.checking} aria-pressed=${c.choice === source} class="decision ${c.choice === source ? 'selected' : ''}"
             @click=${() =>
               act(async () => {
                 m.choices[c.key] = source
@@ -611,12 +682,41 @@ function review(m) {
         )}
         </div></div>`,
       )}
-      ${reason ? notice(explain(reason), reason === 'same' ? '' : 'warn') : nothing}
-      ${m.error ? notice(m.error, 'warn') : nothing}
+    ${reason ? notice(explain(reason), reason === 'same' ? '' : 'warn') : nothing}
+    ${missing ? notice(explain('missing_media'), 'warn') : nothing}
+    ${checkError(m)}
+    ${
+      !unresolved
+        ? html`<div class="review-details">
+      ${[
+        ['local', b.localDone ? [] : b.localOps],
+        ['remote', b.remoteOps.slice(b.cursor)],
+      ].map(([side, ops]) =>
+        ops.length
+          ? html`<details class="flow-details" ?open=${m.kind === 'sync'}>
+            <summary>${sideLabel(side)} <small>${ops.length}</small> ${icon('chevron-down')}</summary>
+            ${details(ops, b.desired, side, m)}
+          </details>`
+          : nothing,
+      )}
+      ${
+        !missing && files.length
+          ? html`<details class="flow-details file-summary">
+          <summary>${t('Файлы для отправки', 'Files to upload')} <small>${files.length}</small> ${icon('chevron-down')}</summary>
+          <p>${t('До сжатия', 'Before compression')} ${weight('original_bytes')}</p>
+          <ul class="op-list">${uploads.map((file) => html`<li><span>${file.name}</span><span>${bytes(file.bytes)}</span></li>`)}</ul>
+        </details>`
+          : nothing
+      }
+      ${b.print ? typographyDiff(b.desired, printVersion(b), true) : nothing}
+    </div>`
+        : nothing
+    }
+    ${coverHelp}
       ${
         consent && plan.ready && !unresolved
-          ? html`<div class="stack">
-        <h3>${t('Удаление из черновика HSE Design', 'Removal from the HSE Design draft')}</h3>
+          ? html`<div class="stack removal">
+        <h2>${t('Удаление из черновика HSE Design', 'Removal from the HSE Design draft')}</h2>
         ${details(
           b.remoteOps.slice(b.cursor).filter((op) => op.action === 'remove'),
           b.desired,
@@ -630,65 +730,43 @@ function review(m) {
       </div>`
           : nothing
       }
-      <div class="row wrap send-actions">
-        ${
-          resumable
-            ? btn('arrow-left', l('journal'), journal, 'quiet')
-            : back(l('back'), () => {
-                refreshChoice()
-                nav.render()
-              })
-        }
-        ${btn(
-          m.kind === 'pull' ? 'folder-down' : m.kind === 'sync' ? 'arrow-left-right' : 'file-plus-2',
-          resumable ? l('resume') : actionName(m),
-          (e) => {
-            if (e.isTrusted) void run(m)
-          },
-          'primary transfer-now',
-          !ready,
-        )}
-      </div>
-    </article>
-    <aside class="fields">
-      <div class="surface-pane notes">
-        <h3>${m.mode === 'model' ? l('model') : 'HSE Design'}</h3>
-        <p>${
-          m.mode === 'model'
-            ? modelHint()
-            : t(
-                'Проверьте аккаунт и открытую работу. Pereplet перенесёт только блоки из списка. Обновить вкладку редактора нужно вручную.',
-                'Check the account and project. Pereplet will transfer only the listed blocks. Refresh the editor tab yourself when you finish.',
-              )
-        }</p>
-        ${b.expected ? html`<small class="meta-pair"><code>${last(job.target)}</code><span>${b.expected.writable ? t('Черновик доступен', 'Draft available') : t('Только чтение', 'Read only')}</span></small>` : nothing}
-        ${b.skipped.map((item) => notice(t('Пропуск', 'Skipped') + ' · ' + (item.index + 1) + ' · ' + item.style + ' · ' + explain(item.reason), 'warn'))}
-      </div>
-      ${appearanceHelp(m)}
+    <div class="stack send-actions">
       ${
         unresolved
-          ? notice(
-              t(
-                'Выберите, какие правки оставить, и проверьте итоговый список.',
-                'Choose a version for each conflict, then check the list of changes.',
-              ),
-            )
-          : [
-              ['local', b.localDone ? [] : b.localOps],
-              ['remote', b.remoteOps.slice(b.cursor)],
-            ].map(([side, ops]) =>
-              ops.length
-                ? html`<div class="surface-pane notes">
-        <h3>${l(side)}</h3>${details(ops, b.desired, side, m)}
-      </div>`
-                : nothing,
-            )
+          ? html`<small>${t(
+              'Выберите вариант для каждого блока. Затем проверьте список изменений.',
+              'Choose a version for each conflict, then check the list of changes.',
+            )}</small>`
+          : plan.ready
+            ? html`<small>${
+                model
+                  ? modelHint()
+                  : pull
+                    ? t(
+                        'Pereplet сохранит отдельную копию. Проект на сайте останется без изменений.',
+                        'Pereplet saves a separate copy. The project on the site will stay as it is.',
+                      )
+                    : t(
+                        'Проверьте аккаунт и черновик на сайте. Pereplet сохранит правки без публикации.',
+                        'Check the account and draft on HSE Design. Pereplet saves your changes without publishing.',
+                      )
+              }</small>`
+            : nothing
       }
-    </aside>
-  </div>`
+      ${btn(
+        pull ? 'folder-down' : m.kind === 'sync' ? 'arrow-left-right' : 'arrow-right',
+        resumable ? l('resume') : actionName(m),
+        (e) => {
+          if (e.isTrusted) void run(m)
+        },
+        'primary transfer-now',
+        !ready,
+      )}
+    </div>
+  </article>`
 }
 async function run(m) {
-  if (s.running || s.busy || !m.plan.ready || m.error) return
+  if (s.running || s.busy || s.transfer !== m || !m.plan?.ready || m.error) return
   if (needsRemovalConsent(m.plan.observed || m.plan.job) && !m.confirmRemove) return
   const { job } = m.plan
   s.running = true
@@ -722,85 +800,146 @@ function progress(m) {
   const { job } = m.plan
   const { phase, action, count: done, total } = m.event
   const finished = job.state === 'done'
-  const percent = total ? Math.min(finished ? 100 : 99, Math.floor((done / total) * 100)) : null
-  const title = finished ? l('done') : m.error ? l(job.state) : action ? l(action) : l(phase)
+  const percent = finished ? 100 : total ? Math.min(99, Math.floor((done / total) * 100)) : 0
   const model = m.mode === 'model'
-  return html`<div class="transfer-grid">
-    <article class="surface-pane progress">
-      <div class="row"><h2>${job.body.desired.title}</h2>${icon(finished ? 'circle-check' : m.error ? 'triangle-alert' : 'arrow-left-right')}</div>
-      <div class="meter" role="status" aria-live="polite">
-        <span>${title}</span>
-        ${percent !== null ? html`<strong>${percent}%</strong>` : nothing}
-        <div class="row"><span>${job.kind === 'sync' ? t('Изменения', 'Changes') : t('Проверено блоков', 'Verified blocks')}</span>
-          <span>${done} / ${total}</span></div>
-        <progress class=${percent === 100 ? 'full' : ''} value=${percent || 0} max="100" aria-label=${title}></progress>
-      </div>
-      ${m.error ? notice(m.error, 'warn') : nothing}
-      <div class="row wrap">
+  const pull = m.kind === 'pull'
+  const toEditor = !model && !pull && s.binding?.id === m.selected
+  const heading = finished
+    ? pull
+      ? t('Презентация сохранена', 'Presentation saved')
+      : l('done')
+    : m.error
+      ? job.state === 'paused'
+        ? l('paused')
+        : t('Перенос прерван', 'Transfer interrupted')
+      : m.stop
+        ? t('Ставим на паузу…', 'Pausing…')
+        : pull
+          ? t('Сохраняем в Pereplet', 'Saving to Pereplet')
+          : t('Переносим презентацию', 'Transferring presentation')
+  const open = () => act(() => nav.open({ library_id: job.library, project_id: job.project }))
+  return html`<article class="surface-pane flow-step progress">
+    <h1 tabindex="-1">${heading}</h1>
+    <div class="stack">
+      <strong class="draft-title" data-verbatim>${job.body.print?.title || job.body.desired.title}</strong>
+      <small>${modeLabel(m.mode)}${finished ? html` · ${m.kind === 'sync' ? t('Изменения', 'Changes') : t('Проверено блоков', 'Verified blocks')} ${done} / ${total}` : nothing}</small>
+    </div>
+    ${
+      !finished
+        ? html`<div class="meter" role="status" aria-live="polite">
+      <div class="row"><strong>${percent}%</strong>
+        <div class="stack"><span>${m.error ? t('Откройте журнал, чтобы продолжить.', 'Open activity to resume.') : action ? l(action) : l(phase)}</span>
+        <small>${m.kind === 'sync' ? t('Изменения', 'Changes') : t('Проверено блоков', 'Verified blocks')} ${done} / ${total}</small></div></div>
+      <progress value=${percent} max="100" aria-label=${heading}></progress>
+    </div>`
+        : html`<div class="stack">
       ${
-        s.running
-          ? btn(
-              'pause',
-              t('Приостановить', 'Pause'),
-              () => {
-                m.stop = true
-                nav.render()
-              },
-              'flat',
-              m.stop,
-            )
-          : html`${finished ? btn('book-open', t('Открыть в Pereplet', 'Open in Pereplet'), () => act(() => nav.open({ library_id: job.library, project_id: job.project })), 'primary') : nothing}
-         ${btn('history', l('journal'), journal, 'flat')}`
+        [...job.body.remoteOps, ...job.body.localOps].some((op) =>
+          ['siteCover', 'siteColor', 'appearance'].includes(op.action),
+        )
+          ? html`<span class="row appearance-done">${icon('circle-check')}${l('appearanceSaved')}</span>`
+          : nothing
       }
-      </div>
-    </article>
-    <aside class="fields">
-      <div class="surface-pane notes">
-       <h3>${targetLabel(job.target)}</h3>
-       <p>${
-         model
-           ? modelHint()
-           : t(
-               'Если вы что-то меняли в редакторе, сохраните правки. После переноса обновите вкладку и проверьте изображения и оформление.',
-               'Save any manual edits in the editor. After the transfer, refresh the tab and check the images and layout.',
-             )
-       }</p>
-       ${
-         finished &&
-         [...job.body.remoteOps, ...job.body.localOps].some((op) =>
-           ['siteCover', 'siteColor', 'appearance'].includes(op.action),
-         )
-           ? html`<span class="row">${icon('circle-check')}${l('appearanceSaved')}</span>`
-           : nothing
-       }
-       ${job.body.skipped.map((x) => notice(t('Пропущен блок ', 'Skipped block ') + (x.index + 1) + ' · ' + x.style, 'warn'))}
-       ${
-         finished && model
-           ? html`
-         ${btn('pencil', t('Изменить в модели', 'Edit model'), () => act(() => modelEdit(m.editor)), 'flat')}
-         ${btn('folder-down', l('pull'), () => pull('model', m.editor.id), 'flat')}`
-           : nothing
-       }
-       ${finished && !model ? btn('external-link', t('Вернуться в редактор', 'Return to editor'), () => act(() => chrome.tabs.update(s.binding.tabId, { active: true }))) : nothing}
-      </div>
-      ${finished ? appearanceHelp(m) : nothing}
-      <div class="surface-pane notes">
-        <h3>${t('Операция', 'Operation')} ${last(job.id)}</h3>
-        <dl class="receipt">
-          <dt>${t('Подтверждено', 'Confirmed')}</dt><dd>${done}</dd>
-          <dt>${t('Пропущено', 'Skipped')}</dt><dd>${job.body.skipped.length}</dd>
-          <dt>${t('Без ответа', 'Unconfirmed')}</dt><dd>${job.body.pending ? 1 : 0}</dd>
-          ${job.body.localDone ? html`<dt>Git</dt><dd>${job.body.localDone.head.slice(0, 8)}</dd>` : nothing}
-        </dl>
-      </div>
-    </aside>
-  </div>`
+      <p>${
+        pull
+          ? t('Копия появилась в библиотеке Pereplet.', 'You can find the copy in your Pereplet library.')
+          : model
+            ? modelHint()
+            : t(
+                'Обновите вкладку редактора и проверьте блоки и оформление. Перед обновлением сохраните ручные правки.',
+                'Save any manual edits, refresh the editor tab and check the blocks and appearance.',
+              )
+      }</p>
+    </div>`
+    }
+    ${checkError(m)}
+    ${job.body.skipped.map((item) => notice(t('Пропущен блок ', 'Skipped block ') + (item.index + 1) + ' · ' + item.style, 'warn'))}
+    ${finished ? appearanceHelp(m) : nothing}
+    ${
+      !s.running
+        ? html`<details class="flow-details">
+      <summary>${t('Подробности операции', 'Operation details')}${icon('chevron-down')}</summary>
+      <dl class="receipt">
+        <dt>${t('Операция', 'Operation')}</dt><dd>${last(job.id)}</dd>
+        <dt>${l('draft')}</dt><dd>${last(job.target)}</dd>
+        <dt>${t('Подтверждено', 'Confirmed')}</dt><dd>${done}</dd>
+        <dt>${t('Пропущено', 'Skipped')}</dt><dd>${job.body.skipped.length}</dd>
+        <dt>${t('Без ответа', 'Unconfirmed')}</dt><dd>${job.body.pending ? 1 : 0}</dd>
+        ${job.body.localDone ? html`<dt>Git</dt><dd>${job.body.localDone.head.slice(0, 8)}</dd>` : nothing}
+      </dl>
+    </details>`
+        : nothing
+    }
+    ${
+      s.running
+        ? btn(
+            'pause',
+            t('Приостановить', 'Pause'),
+            () => {
+              m.stop = true
+              nav.render()
+            },
+            'flat pause',
+            m.stop,
+          )
+        : finished
+          ? html`<div class="stack send-actions">
+        ${
+          toEditor
+            ? btn(
+                'external-link',
+                t('Вернуться в редактор', 'Return to editor'),
+                () =>
+                  act(async () => {
+                    if (s.binding?.id !== m.selected) throw Error('tab')
+                    await chrome.tabs.update(s.binding.tabId, { active: true })
+                  }),
+                'primary transfer-now',
+              )
+            : nothing
+        }
+        ${btn('book-open', t('Открыть в Pereplet', 'Open in Pereplet'), open, toEditor ? 'flat' : 'primary transfer-now')}
+        <div class="row wrap after-actions">
+          ${
+            model
+              ? html`
+            ${btn('pencil', t('Изменить черновик', 'Edit draft'), () => act(() => modelEdit(m.editor)), 'quiet')}
+            ${!pull ? btn('folder-down', l('pull'), () => pull('model', m.editor.id), 'quiet') : nothing}`
+              : nothing
+          }
+          ${btn('history', l('journal'), journal, 'quiet')}
+        </div>
+      </div>`
+          : btn('history', l('journal'), journal, 'primary transfer-now')
+    }
+  </article>`
+}
+function steps(m) {
+  const current = stepNumber(m.step)
+  const labels = [
+    m.kind === 'pull' ? t('Источник', 'Source') : l('draft'),
+    t('Проверка', 'Review'),
+    m.plan?.job?.state === 'done'
+      ? t('Готово', 'Done')
+      : m.kind === 'pull'
+        ? t('Копия', 'Copy')
+        : l('transfer'),
+  ]
+  return html`<ol class="step-list" aria-label=${t('Этапы переноса', 'Transfer steps')}>
+    ${labels.map(
+      (
+        label,
+        i,
+      ) => html`<li aria-current=${current === i + 1 ? 'step' : 'false'} class=${current > i + 1 ? 'complete' : ''}>
+      <span>${current > i + 1 ? icon('check') : i + 1}</span>${label}</li>`,
+    )}
+  </ol>`
 }
 export function transferView() {
   const m = s.transfer
   if (!m) return nothing
   const content = m.step === 'select' ? selection(m) : m.step === 'run' ? progress(m) : review(m)
-  return s.view === 'project' ? content : html`<main class="container move">${content}</main>`
+  return html`<main class="container move">${steps(m)}${content}</main>`
 }
 async function modelEdit(editor) {
   const snapshot = await editor.send({ op: 'snapshot' })
@@ -810,7 +949,7 @@ async function modelEdit(editor) {
   const current = () => blockFields(result.doc.blocks[index], result.doc, new Map())
   let form = current()
   dialog(
-    t('Правка в локальной модели', 'Edit in the local model'),
+    t('Пробный черновик', 'Test draft'),
     (draw) => html`
     ${notice(modelHint())}
     ${options(
@@ -825,7 +964,7 @@ async function modelEdit(editor) {
       'wide',
     )}
     ${keyed(index, form.view(draw))}`,
-    t('Сохранить в модели', 'Save in model'),
+    t('Сохранить в черновике', 'Save to draft'),
     async (data) => {
       const { block } = form.read(data)
       legacy({ ...result.doc, blocks: result.doc.blocks.map((b, i) => (i === index ? block : b)) })
@@ -835,7 +974,7 @@ async function modelEdit(editor) {
         action: 'replace',
         block: nativeBlock(block, row.attachments),
       })
-      toast(t('Изменения записаны в модель', 'Changes saved in the model'))
+      toast(t('Черновик сохранён', 'Draft saved'))
     },
   )
 }
@@ -843,6 +982,7 @@ export function journal() {
   return act(async () => {
     s.activity = await api.jobs()
     s.models = await store.list()
+    s.transfer = null
     s.view = 'journal'
     window.scrollTo(0, 0)
   })
@@ -852,15 +992,19 @@ async function jobDetails(id) {
   const pending = !['stopped', 'done'].includes(job.state)
   const [mode, target] = job.target.split(':')
   dialog(
-    t('Операция ', 'Operation ') + last(id),
+    job.body.desired.title,
     (_, close) => html`
-    <h3>${job.body.desired.title}</h3>
-    <p>${targetLabel(job.target)} · ${job.head?.slice(0, 8) || job.body.localDone?.head.slice(0, 8) || '—'}</p>
+    <div class="stack"><strong>${l(job.state)}</strong>
+      <small>${targetLabel(job.target)} · ${t('Операция ', 'Operation ')}${last(id)}</small>
+    </div>
+    <details class="flow-details" ?open=${!pending}>
+      <summary>${t('Ход переноса', 'Transfer history')}${icon('chevron-down')}</summary>
+      ${job.head || job.body.localDone ? html`<small>Git ${(job.head || job.body.localDone.head).slice(0, 8)}</small>` : nothing}
     <div class="log-list">${job.events.map(
       (event) => html`
       <div class="row"><span>${date(event.time, true)}</span><span>${l(event.phase)}${event.action ? ' · ' + l(event.action) : ''}</span>
         <span>${event.count} / ${event.total}</span></div>`,
-    )}</div>
+    )}</div></details>
     ${
       pending
         ? html`
@@ -908,38 +1052,70 @@ async function jobDetails(id) {
     },
   )
 }
+function activityRow(job) {
+  const local = s.items.find((item) => item.library_id === job.library && item.project_id === job.project)
+  const model = s.models.find((item) => keyOf('model', item.id) === job.target)
+  const current = s.doc?.library_id === job.library && s.doc.project_id === job.project
+  const name = (current && s.doc.meta.title) || local?.title || model?.title
+  const pull = job.kind === 'pull'
+  const stateIcon =
+    job.state === 'done'
+      ? 'circle-check'
+      : job.state === 'stopped'
+        ? 'square'
+        : job.state === 'paused'
+          ? 'pause'
+          : 'circle-alert'
+  return html`<button type="button" class="log" @click=${() => act(() => jobDetails(job.id))}>
+    ${icon(stateIcon)}
+    <span><strong>${name || l(job.kind)}</strong>
+      <small class="row">${pull ? jobTitle(job) : 'Pereplet'} ${icon(job.kind === 'sync' ? 'arrow-left-right' : 'arrow-right')} ${pull ? 'Pereplet' : jobTitle(job)}</small>
+    </span>
+    <span class="log-status"><strong>${l(job.state)}</strong><small>${date(job.updated, true)}</small></span>
+    ${icon('chevron-right')}
+  </button>`
+}
 export function activityView() {
   return html`<main class="container journal">
     <div class="row hero"><h1>${l('journal')}</h1>${btn('refresh-cw', l('refresh'), journal, 'surface')}</div>
-    <div class="activity-grid">
-      <section class="stack">
-        ${!s.activity.length ? html`<div class="empty"><h2>${t('Здесь появится история переносов', 'Transfers will appear here')}</h2></div>` : nothing}
-        ${s.activity.map(
-          (job) => html`<button type="button" class="log" @click=${() => act(() => jobDetails(job.id))}>
-          ${icon(job.state === 'done' ? 'circle-check' : job.state === 'stopped' ? 'square' : 'circle-alert')}
-          <span><strong>${l(job.kind)}</strong><small>${jobTitle(job)} ${last(job.target)}</small></span>
-          <span><strong>${l(job.state)}</strong><small>${date(job.updated, true)}</small></span>
-          ${icon('chevron-right')}</button>`,
-        )}
-      </section>
-      <aside class="fields">
-        <div class="surface-pane notes">
-          <h2>HSE Design</h2>
-          ${s.binding ? btn('folder-down', l('pull'), () => pull('hse'), 'primary') : html`<p>${bindingHint()}</p>`}
-        </div>
-        <div class="surface-pane notes">
-          <h2>${l('model')}</h2>
-          <p>${modelHint()}</p>
-          ${s.models.map(
-            (d) => html`<div class="model-entry">
-             <strong>${d.title}</strong><small class="meta-pair"><span>${count(d.count)}</span><code>${last(d.id)}</code></small>
-             <div class="row">
-               ${btn('folder-down', l('pull'), () => pull('model', d.id), 'flat small')}
-               ${ib('pencil', l('change'), () => act(() => modelEdit(getEditor('model', d.id))), 'flat', !d.count)}
-             </div></div>`,
-          )}
-        </div>
-      </aside>
+    <div class="stack">
+      ${
+        !s.activity.length
+          ? html`<div class="empty">
+        <h2>${t('Пока нет переносов', 'No transfers yet')}</h2>
+        <p>${t(
+          'Откройте презентацию в библиотеке и нажмите «Перенести». Здесь вы увидите результат и сможете продолжить после паузы.',
+          'Open a presentation in the library and choose Transfer. You can check the result or resume a paused transfer here.',
+        )}</p>
+      </div>`
+          : nothing
+      }
+      ${s.activity.map(activityRow)}
     </div>
+    ${
+      s.binding
+        ? html`<div class="row site-note wrap">
+      <span class="row">${icon('link-2')} HSE Design <code>${last(s.binding.id)}</code></span>
+      ${btn('folder-down', l('pull'), () => pull('hse'), 'surface')}
+    </div>`
+        : nothing
+    }
+    ${
+      s.models.length
+        ? html`<section class="test-drafts">
+      <h2>${t('Пробные черновики', 'Test drafts')}</h2>
+      <p>${t('Они хранятся только в этом браузере.', 'These drafts are stored in this browser only.')}</p>
+      ${s.models.map(
+        (d) => html`<div class="row wrap model-entry">
+        <div><strong>${d.title}</strong><small>${count(d.count)}${s.models.some((another) => another.id !== d.id && another.title === d.title) ? ' · ' + last(d.id) : nothing}</small></div>
+        <div class="row">
+          ${btn('pencil', l('change'), () => act(() => modelEdit(getEditor('model', d.id))), 'quiet', !d.count)}
+          ${btn('folder-down', l('pull'), () => pull('model', d.id), 'surface')}
+        </div>
+      </div>`,
+      )}
+    </section>`
+        : nothing
+    }
   </main>`
 }

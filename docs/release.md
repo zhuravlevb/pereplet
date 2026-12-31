@@ -27,7 +27,7 @@ python3.12 -m venv .venv
 
 ```sh
 export PYTHONPATH=.
-for test in extension fields blocks appearance quotes outline markup tab
+for test in extension navigation fields blocks appearance quotes outline markup tab
 do
   .venv/bin/python "tests/${test}_e2e.py" || exit 1
 done

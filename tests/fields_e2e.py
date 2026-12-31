@@ -154,6 +154,8 @@ def scenario(page, service, settings):
                 btn("Удалить столбец D").click()
                 btn("Строка").click()
                 btn("Удалить строку 4").click()
+                expect(modal.locator(".table-editor thead th:empty")).to_have_count(0)
+                expect(modal.get_by_role("rowheader", name="Строка 1", exact=True)).to_be_visible()
                 btn("Убрать последний цвет").click()
                 for i, color in enumerate(b["colors"]):
                     modal.locator(".palette input").nth(i).fill(color.lower())

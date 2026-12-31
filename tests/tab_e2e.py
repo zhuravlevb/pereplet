@@ -93,16 +93,23 @@ def scenario(tab, service, settings):
     assert log == ["editor"]
     tab.add_script_tag(path=str(ROOT / "tests/tab-fixture.js"), type="module")
     tab.wait_for_function("() => !!window.checkEditor")
-    cdp = ctx.browser.new_browser_cdp_session()
-    tabs = cdp.send("Target.getTargets", {"filter": [{"type": "tab"}]})["targetInfos"]
-    chosen = next(t for t in tabs if t["url"] == DRAFT)
+
+    def choose_editor(target):
+        target.bring_to_front()
+        cdp = ctx.browser.new_browser_cdp_session()
+        try:
+            tabs = cdp.send("Target.getTargets", {"filter": [{"type": "tab"}]})["targetInfos"]
+            chosen = next(t for t in tabs if t["url"] == target.url)
+            cdp.send(
+                "Extensions.triggerAction",
+                {"targetId": chosen["targetId"], "id": EXTENSION_ORIGIN.split("://")[1]},
+            )
+        finally:
+            cdp.detach()
+
     with ctx.expect_page(timeout=15000) as opened:
-        cdp.send(
-            "Extensions.triggerAction",
-            {"targetId": chosen["targetId"], "id": EXTENSION_ORIGIN.split("://")[1]},
-        )
+        choose_editor(tab)
     page = opened.value
-    cdp.detach()
     page.wait_for_url(EXTENSION_ORIGIN + "/index.html")
     page.set_default_timeout(12000)
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -122,7 +129,7 @@ def scenario(tab, service, settings):
             return
         page.mouse.move(0, 0)
         page.evaluate("document.fonts.ready")
-        page.screenshot(path=SCREENS / (name + ".png"))
+        page.screenshot(path=SCREENS / (name + ".png"), full_page=True)
         if os.getenv("PEREPLET_INSPECT_UI"):
             inspection_copy(page, name, settings.api_key)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
@@ -134,10 +141,31 @@ def scenario(tab, service, settings):
         page.locator(".card-body").filter(has_text=title).click()
         btn("Перенести").click()
 
+        # A toolbar grant can change while a plan is on screen. Reuse this
+        # Pereplet tab, invalidate the old plan and require a new check.
+        btn("Проверить черновик").click()
+        expect(btn("Перенести в черновик HSE Design")).to_be_enabled()
+        other = ctx.new_page()
+        second_draft = "https://hsedesign.ru/edit/" + "d" * 32
+        other.route(second_draft, lambda route: route.fulfill(content_type="text/html", body="Test draft"))
+        other.goto(second_draft)
+        choose_editor(other)
+        expect(page.locator(".chosen-tab")).to_contain_text("dddddddd")
+        expect(btn("Перенести в черновик HSE Design")).to_have_count(0)
+        other.close()
+        expect(page.locator(".tab-guide")).to_be_visible()
+        expect(btn("Проверить черновик")).to_have_count(0)
+        choose_editor(tab)
+        expect(page.locator(".chosen-tab")).to_contain_text("aaaaaaaa")
+        expect(btn("Проверить черновик")).to_be_enabled()
+        assert [p for p in ctx.pages if p.url == page.url] == [page]
+        assert editor()["log"] == [] and not service.journal.jobs()
+        print("Checked toolbar reselection, closed draft and return without writing", flush=True)
+
         # No browser sign-in, site requests or real profiles. Retry from the
         # same panel and verify each denial comes before the first upload.
         def blocked(reason):
-            btn("Перенести в HSE Design").click()
+            btn("Проверить черновик").click()
             page.get_by_text(reason, exact=False).first.wait_for()
             assert btn("Перенести в черновик HSE Design").count() == 0
             assert editor()["log"] == [] and tab.evaluate("window.checkUploads()") == {}
@@ -159,8 +187,9 @@ def scenario(tab, service, settings):
         tab.evaluate("checkEditor().context.profileId = 'mock-artist'")
         tab.evaluate("checkEditor().project.teams = [{moderationType: 3}]")
         print("Checked draft diagnostics, retry, missing storage ID and regular team editor", flush=True)
-        btn("Перенести в HSE Design").click()
+        btn("Проверить черновик").click()
         expect(btn("Перенести в черновик HSE Design")).to_be_enabled()
+        page.locator(".review-details details > summary").first.click()
         expect(page.locator(".op-list .swatch rect")).to_have_css("fill", "rgb(21, 52, 40)")
         assert editor()["log"] == []
         shot("53-draft-review")
@@ -210,7 +239,7 @@ def scenario(tab, service, settings):
         btn("Перенести").click()
         btn("Сверить изменения").click()
         consent = page.get_by_role("checkbox", name="Подтверждаю удаление из черновика")
-        expect(page.locator("aside .op-list")).to_contain_text("1. Цитата, Лапки")
+        expect(page.locator(".review-details .op-list")).to_contain_text("1. Цитата, Лапки")
         expect(consent).not_to_be_checked()
         expect(btn("Применить изменения")).to_be_disabled()
         expect(page.locator(".review")).to_contain_text("Набросок для каталога.")

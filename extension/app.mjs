@@ -13,7 +13,6 @@ import {
   toast,
   back,
   notice,
-  pathDialog,
   clipboard,
   closeMenus,
   release,
@@ -23,8 +22,26 @@ import {
 } from './ui.mjs'
 import { setLanguage, explain } from './i18n.mjs'
 import { library, libraryView } from './library.mjs'
-import { projectView, saveChanges, openProject, changePage } from './project.mjs'
-import { activityView, transferView, prepareTransfer, pull, journal } from './transfer-view.mjs'
+import {
+  projectView,
+  projectLabel,
+  projectAction,
+  saveChanges,
+  openProject,
+  changePage,
+  closeComparison,
+  toggleOutline,
+} from './project.mjs'
+import {
+  activityView,
+  transferView,
+  prepareTransfer,
+  pull,
+  journal,
+  previousButton,
+  previousStep,
+  bindingChanged,
+} from './transfer-view.mjs'
 
 const root = document.getElementById('app')
 const theme = matchMedia('(prefers-color-scheme: dark)')
@@ -86,12 +103,27 @@ async function connect(value) {
     await library()
   })
 }
+let settingsOrigin
 function settings() {
-  if (s.running) return
+  if (s.running || s.busy || s.view === 'settings') return
+  settingsOrigin = {
+    view: s.view,
+    scroll: window.scrollY,
+    trigger: document.activeElement?.getAttribute('aria-label'),
+  }
   s.view = 'settings'
   window.scrollTo(0, 0)
   draw()
   if (s.key && s.ready) refreshTools()
+}
+function closeSettings() {
+  if (s.busy) return
+  const { view, scroll, trigger } = settingsOrigin
+  if (!s.ready && !s.offline && view !== 'library') return home()
+  s.view = view
+  draw()
+  window.scrollTo(0, scroll)
+  if (trigger) document.querySelector('.settings-link')?.focus({ preventScroll: true })
 }
 const refreshTools = () =>
   act(async () => {
@@ -150,8 +182,15 @@ function browserSettings(start) {
     ${s.ready ? btn('refresh-cw', t('Проверить подключение', 'Check connection'), refreshTools, 'quiet') : nothing}
   `
 }
+const start = windows ? '.\\start.bat' : './start.sh'
+function startup() {
+  return html`<p>${t(
+    'Запустите Docker. Выполните команду в папке Pereplet. Терминал покажет путь к файлу extension.key.',
+    'Start Docker and run this command in the Pereplet folder. The terminal will show the path to extension.key.',
+  )}</p>
+        ${command(start)}`
+}
 function settingsView() {
-  const start = windows ? '.\\start.bat' : './start.sh'
   const changeKey = html`<form class="key-form" @submit=${(e) => {
     e.preventDefault()
     connect(e.target.elements.key.value)
@@ -161,10 +200,9 @@ function settingsView() {
     <button type="submit" class="primary">${t('Подключить', 'Connect')}</button>
   </form>`
   return html`<main class="container preferences">
-    <div class="row hero"><h1>${l('settings')}</h1>${back(l('library'), home)}</div>
+    <div class="row hero"><h1>${l('settings')}</h1></div>
     <div class="settings-grid">
-      <section class="surface-pane notes">
-        <h2>${t('Интерфейс', 'Appearance')}</h2>
+      <section class="notes">
         ${setting('theme', l('theme'), [
           ['light', l('light'), 'sun'],
           ['dark', l('dark'), 'moon'],
@@ -176,14 +214,11 @@ function settingsView() {
           ['auto', t('Авто', 'Auto')],
         ])}
       </section>
-      <section class="surface-pane notes">
-        <h2>${l('server')}</h2>
+      <details class="config-group" ?open=${!s.ready}>
+        <summary>${l('server')}<small>${s.ready ? l('online') : l('offline')}</small>${icon('chevron-down')}</summary>
+        <div class="notes">
         ${textStatus('127.0.0.1:8765', s.ready, l('offline'))}
-        <p>${t(
-          'Запустите Docker. Выполните команду в папке Pereplet. Терминал покажет путь к файлу extension.key.',
-          'Start Docker and run this command in the Pereplet folder. The terminal will show the path to extension.key.',
-        )}</p>
-        ${command(start)}
+        ${startup()}
         ${s.ready ? html`<details class="config-details"><summary>${t('Изменить ключ', 'Change key')}</summary>${changeKey}</details>` : changeKey}
         ${
           s.key
@@ -200,15 +235,18 @@ function settingsView() {
                     s.error = ''
                     s.items = []
                     s.doc = null
+                    s.offline = false
+                    s.transfer = null
                     release()
                   }),
                 'quiet',
               )
             : nothing
         }
-      </section>
-      <section class="surface-pane notes">
-        <h2>${t('Папки библиотек', 'Library folders')}</h2>
+      </div></details>
+      <details class="config-group">
+        <summary>${t('Папки библиотек', 'Library folders')}${icon('chevron-down')}</summary>
+        <div class="notes">
         ${s.caps?.libraries.map(
           (lib) => html`<div class="row config-row">
            <span class="row">${icon(lib.available ? 'folder' : 'hard-drive')}<span>${lib.path}<small class="meta-pair"><code>${lib.id}</code><span>${lib.available ? l('online') : l('offline')}</span></small></span></span>
@@ -220,9 +258,10 @@ function settingsView() {
         )}</p>
         ${command(start + ' library add ' + (windows ? '"D:\\Projects"' : '"$HOME/Projects"'))}
         ${command(start + ' library remove <id>')}
-      </section>
-      <section class="surface-pane notes">
-        <h2>${t('Локальные инструменты', 'Local tools')}</h2>
+      </div></details>
+      <details class="config-group">
+        <summary>${t('Агенты и браузер', 'Agents and browser')}${icon('chevron-down')}</summary>
+        <div class="notes">
         ${textStatus('MCP', s.ready && s.caps?.mcp)}
         <p>${t(
           'Подключите скилл и MCP к Codex или Claude Code. Перед установкой вы увидите, какие файлы изменятся.',
@@ -230,26 +269,41 @@ function settingsView() {
         )}</p>
         ${command(start + ' agents install')}
         ${browserSettings(start)}
-      </section>
+      </div></details>
     </div>
   </main>`
 }
+const isTransfer = () => s.view === 'move' || (s.view === 'project' && s.page === 'transfer')
 function header() {
   const isDark = document.documentElement.dataset.theme === 'dark'
+  const transfer = isTransfer()
+  const project = s.view === 'project' && !transfer
+  const toSettings = s.view !== 'settings' && s.view !== 'loading'
+  const showJournal =
+    s.ready &&
+    (s.view === 'library' ||
+      (transfer && !['run', 'resume'].includes(s.transfer.step) && s.transfer.origin !== 'journal'))
+  let lead
+  if (transfer) lead = previousButton()
+  else if (project) lead = projectLabel()
+  else if (s.view === 'settings')
+    lead = back(settingsOrigin.view === 'library' && s.ready ? l('library') : l('back'), closeSettings)
+  else if (s.view === 'journal') lead = back(l('library'), home)
+  else
+    lead = html`<button class="brand" type="button" @click=${home}>
+    <img src="./icon48.png" width="28" height="28" alt="">Pereplet</button>`
   return html`<header class="topbar"><div class="container row">
-    <button class="brand" type="button" @click=${home} ?disabled=${s.running}>Pereplet</button>
-    <nav class="row">
-      ${
-        s.ready
-          ? html`
-        <button type="button" class="connected quiet" @click=${settings} title=${l('server')} ?disabled=${s.running}>${icon('circle-check')}${l('server')}</button>
-        ${btn('history', l('journal'), journal, 'journal-link quiet ' + (s.view === 'journal' ? 'current' : ''), s.running)}
-        <span class="divider"></span>`
-          : nothing
-      }
+    ${lead}
+    ${
+      toSettings
+        ? html`<nav class="row">
+      ${project ? projectAction() : nothing}
+      ${showJournal ? btn('history', l('journal'), journal, 'journal-link quiet') : nothing}
       ${ib(isDark ? 'sun' : 'moon', isDark ? l('light') : l('dark'), () => preference('theme', isDark ? 'light' : 'dark'), 'quiet')}
-      ${ib('settings', l('settings'), settings, 'quiet ' + (s.view === 'settings' ? 'current' : ''), s.running)}
-    </nav>
+      ${transfer ? nothing : ib('settings', l('settings'), settings, 'quiet settings-link')}
+    </nav>`
+        : nothing
+    }
   </div></header>`
 }
 function draw() {
@@ -262,12 +316,16 @@ function draw() {
     loading,
   }[s.view]
   if (s.view === 'library' && s.ready) filters()
-  document.title =
-    (s.view === 'project'
-      ? s.doc.meta.title
-      : l(s.view === 'move' ? 'transfer' : s.view === 'loading' ? 'library' : s.view)) + ' | Pereplet'
+  const lastStep = root.querySelector('.move h1')
   render(html`${header()}${view()}`, root)
   typeset(root)
+  const step = root.querySelector('.move h1')
+  const title = s.view === 'project' ? s.doc.meta.title : l(s.view === 'loading' ? 'library' : s.view)
+  document.title = (step?.textContent || title) + ' | Pereplet'
+  if (step && step !== lastStep) {
+    step.focus({ preventScroll: true })
+    window.scrollTo(0, 0)
+  }
 }
 Object.assign(nav, {
   render: draw,
@@ -275,9 +333,9 @@ Object.assign(nav, {
   home,
   connect,
   settings,
+  startup,
   journal,
   saveChanges,
-  path: pathDialog,
   open: openProject,
   changePage,
   transferView,
@@ -287,6 +345,16 @@ Object.assign(nav, {
 theme.addEventListener('change', () => {
   apply()
   draw()
+})
+matchMedia('(max-width: 810px)').addEventListener('change', ({ matches }) => {
+  // Keep the active block available to the keyboard when the sidebar collapses.
+  if (matches && document.activeElement?.closest('.structure .line')) return
+  const transferFocused = document.activeElement?.matches('.transfer-now')
+  s.outline = !matches
+  if (s.view === 'project' && s.page === 'preview') {
+    draw()
+    if (transferFocused) document.querySelector('.transfer-now')?.focus({ preventScroll: true })
+  }
 })
 window.addEventListener('scroll', closeMenus, { passive: true })
 window.addEventListener('resize', closeMenus)
@@ -300,7 +368,14 @@ document.addEventListener('keydown', (e) => {
   if (s.running || document.querySelector('dialog[open]')) return
   if (e.key === 'Escape') {
     if (document.querySelector('[popover]:popover-open')) return
-    if (s.view !== 'library') home()
+    if (s.view === 'settings') return closeSettings()
+    if (isTransfer()) return previousStep()
+    if (s.view === 'project' && s.page === 'versions') {
+      if (s.compare) return closeComparison()
+      return act(() => changePage('preview'))
+    }
+    if (s.view === 'project' && s.outline && s.doc.blocks.length && innerWidth <= 810) return toggleOutline()
+    if (s.view !== 'library' || s.trash) home()
   }
   if (e.key === '/' && s.view === 'library' && !e.target.matches('input,textarea')) {
     e.preventDefault()
@@ -311,12 +386,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && changes.binding) {
     s.binding = changes.binding.newValue || null
     if (s.running) return
-    if (s.transfer?.mode === 'hse' && !['run', 'resume'].includes(s.transfer.step)) {
-      s.transfer.step = 'select'
-      s.transfer.selected = s.binding?.id
-      s.transfer.plan = null
-      s.transfer.error = ''
-    }
+    if (isTransfer()) bindingChanged()
     draw()
   }
 })
