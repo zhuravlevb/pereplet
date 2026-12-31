@@ -8,6 +8,7 @@ import {
 } from './site-appearance.mjs'
 import { fileBytes } from './bytes.mjs'
 import { readOnlyReason } from './draft.mjs'
+import { imagePost } from './post.mjs'
 import { check, measure } from './model.mjs'
 import { planTypography, printVersion, restoreSpelling, typesetText } from './typesetter.mjs'
 import {
@@ -235,7 +236,6 @@ function checkAfter(previous, current, pending, body) {
       rowMatches(saved, target, pending.ids) && !before.some((r) => r.remoteId === saved.remoteId),
       'uncertain',
     )
-    body.ids[op.id] = saved.remoteId
   } else if (op.action === 'replace') {
     check(
       source >= 0 && after[source]?.remoteId === remoteId && rowMatches(after[source], target, pending.ids),
@@ -246,47 +246,73 @@ function checkAfter(previous, current, pending, body) {
   } else if (op.action === 'remove') {
     check(source >= 0, 'unmatched')
     before.splice(source, 1)
-    delete body.ids[op.id]
   } else if (op.action === 'move') {
     check(source >= 0, 'unmatched')
     before.splice(op.to, 0, ...before.splice(source, 1))
   } else check(op.action === 'title', 'unknown')
   check(eq(before, after), 'stale')
 }
-async function acceptRemote(body, actual, editor) {
+async function acceptRemote(body, actual, editor, receipt) {
   const pending = body.pending
   const aliases = []
   const op = pending.op
-  let observed = pending
-  if (op.action === 'append' && printVersion(body).blocks.find((b) => b.id === op.id)?.type === 'model') {
-    const saved = actual?.blocks?.at(-1)
-    const ids = saved?.attachments
+  const target = op.action === 'append' && printVersion(body).blocks.find((b) => b.id === op.id)
+  const saved = actual?.blocks?.at(-1)
+  const ids = saved?.attachments
+  const images = imagePost(target?.type) && !eq(pending.ids, ids)
+  const verifyFiles = target?.type === 'model' || images
+  if (verifyFiles) {
+    check(actual?.writable, readOnlyReason(actual))
     check(
       actual?.count === body.expected.count + 1 &&
-        saved?.style === 'model' &&
-        !saved.unsupported &&
-        ids?.length === pending.ids.length &&
+        Array.isArray(ids) &&
+        ids.length === pending.ids.length &&
         ids.every(Boolean) &&
         new Set(ids).size === ids.length,
       'uncertain',
     )
+  }
+  // Validate the entire change before fetching originals or updating the journal.
+  checkAfter(body.expected, actual, verifyFiles ? { ...pending, ids } : pending, body)
+  if (verifyFiles) {
     for (const [i, id] of ids.entries()) {
       if (id === pending.ids[i]) continue
-      // Some model packages receive a fresh storage ID. A filename or a
-      // successful upload alone does not establish that it is our file.
+      // A replacement ID may not alias another file from the plan.
       const expected = body.files[pending.ids[i]]
-      check(expected && !Object.hasOwn(body.files, id), 'uncertain')
-      const file = await editor.send({ op: 'media', fileId: id, stamp: actual.stamp })
-      const data = fileBytes(file)
-      check(
-        measure(expected.name, data).mime === file.mime && (await hash(data)) === expected.hash,
-        'uncertain',
-      )
+      check(expected && expected.hash === target.media?.[i] && !Object.hasOwn(body.files, id), 'uncertain')
+      if (!images) {
+        const file = await editor.send({ op: 'media', fileId: id, stamp: actual.stamp })
+        const data = fileBytes(file)
+        check(
+          measure(expected.name, data).mime === file.mime && (await hash(data)) === expected.hash,
+          'uncertain',
+        )
+      }
       aliases.push([id, expected])
     }
-    observed = { ...pending, ids }
+    if (images) {
+      // A fresh append already checked the originals. After interruption there
+      // is no receipt: recheck the same saved post without uploading or adding it.
+      const proof =
+        receipt ??
+        (await editor.send({
+          op: 'verify',
+          stamp: actual.stamp,
+          count: actual.count,
+          images: { remoteId: saved.remoteId, ids: pending.ids, digests: target.media },
+        }))
+      check(proof?.ok && snapEqual(proof, actual) && eq(proof.images, ids), 'uncertain')
+      if (!receipt) {
+        // Reading the original may take time. A new snapshot also checks
+        // ownership and publication, which can change without editing a post.
+        const latest = await editor.send({ op: 'snapshot' })
+        check(latest?.writable, readOnlyReason(latest))
+        check(snapEqual(latest, actual), 'stale')
+      }
+    }
   }
-  checkAfter(body.expected, actual, observed, body)
+  if (op.action === 'append') body.ids[op.id] = saved.remoteId
+  if (op.action === 'remove') delete body.ids[op.id]
   for (const [id, file] of aliases) body.files[id] = file
   const action = body.pending.op.action
   if (action === 'create') body.create = false
@@ -515,8 +541,9 @@ export async function execute(job, io) {
       }
       const block = blockOp ? nativeBlock(target, ids, b.files) : undefined
       await before(op, ids)
+      let receipt
       if (op.action === 'append') {
-        await editor.send({ op: 'append', block, stamp: b.expected.stamp, count: b.expected.count })
+        receipt = await editor.send({ op: 'append', block, stamp: b.expected.stamp, count: b.expected.count })
       } else if (editor.model) await editor.modify(b.expected.stamp, { ...op, block, remoteId: b.ids[op.id] })
       else {
         await editor.send({
@@ -529,7 +556,7 @@ export async function execute(job, io) {
           ...(op.action === 'remove' ? { confirmRemove: io.confirmRemove === true } : {}),
         })
       }
-      await acceptRemote(b, await snapshot(), editor)
+      await acceptRemote(b, await snapshot(), editor, receipt)
       await record('confirmed', { action: op.action })
     }
     check(!io.stop?.(), 'stopped')

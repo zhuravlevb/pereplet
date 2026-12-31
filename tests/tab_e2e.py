@@ -15,6 +15,7 @@ from PIL import Image
 
 DRAFT = "https://hsedesign.ru/edit/" + "a" * 32
 FILES = "https://files.mediiia.ru/local/"
+ORIGINAL = "https://files.mediiia.ru/postimages/1/" + "c" * 32 + "/saved-original.png"
 
 
 def scenario(tab, service, settings):
@@ -47,6 +48,9 @@ def scenario(tab, service, settings):
         background="#153428",
     )
     expected = {a["name"]: a["copy"] for a in doc["validation"]["assets"]}
+    # GetMany returns a new file ID. Serve the exact optimized bytes sent to the uploader.
+    sample["field.png"], _ = service.file("works", doc["project_id"], "field.png")
+    assert hashlib.sha256(sample["field.png"]).hexdigest() == expected["field.png"]
     if large:
         field = next(a for a in doc["validation"]["assets"] if a["name"] == "field.png")
         assert min(field["bytes"], len(sample["field.png"])) > 6 * 1024 * 1024
@@ -65,13 +69,18 @@ def scenario(tab, service, settings):
                 <div id="anchor-navigation-portal"></div>Offline test</div></div>
                 <div id="lg-presentation-portal"><div></div></div>""",
             )
-        elif req.url in (FILES + name for name in sample):
-            name = req.url.removeprefix(FILES)
+        elif req.url in (ORIGINAL, FILES + "pole-cover.jpg"):
+            name = "field.png" if req.url == ORIGINAL else "pole-cover.jpg"
             log.append(name)
             assert "cookie" not in req.headers and "referer" not in req.headers
+            body = sample[name]
+            if not large and req.url == ORIGINAL and log.count(name) == 1:
+                # The first response cannot prove the saved block. Resume must
+                # re-read it and never upload the same image or append it again.
+                body = body[:-1] + bytes([body[-1] ^ 1])
             route.fulfill(
                 content_type="image/jpeg" if name.endswith(".jpg") else "image/png",
-                body=sample[name],
+                body=body,
                 headers={"Access-Control-Allow-Origin": "https://hsedesign.ru"},
             )
         else:
@@ -156,6 +165,19 @@ def scenario(tab, service, settings):
         assert editor()["log"] == []
         shot("53-draft-review")
         btn("Перенести в черновик HSE Design").click()
+        if not large:
+            page.get_by_text("Не удалось сверить порядок вложений", exact=False).wait_for(timeout=40000)
+            expect(page.locator(".meter")).to_contain_text("1 / 3")
+            partial = editor()["log"]
+            assert partial == ["background", "add:quote", "upload:field.png", "add:image"]
+            btn("Журнал").click()
+            page.locator("button.log").click()
+            btn("Проверить и продолжить").click()
+            expect(btn("Продолжить")).to_be_enabled()
+            expect(page.locator(".review")).to_contain_text("Готово 2 из 3")
+            assert editor()["log"] == partial
+            assert log == ["editor", "field.png", "field.png"]
+            btn("Продолжить").click()
         finished()
         saved = editor()
         assert saved["log"] == [
@@ -209,7 +231,8 @@ def scenario(tab, service, settings):
         assert [r["style"] for r in now["rows"]] == ["image", "quote"]
         assert "type1" in str(now["rows"][1]["additionalInfo"])
         assert now["project"] == saved["project"]
-        assert log == ["editor"], log
+        checks = 1 if large else 3
+        assert log == ["editor"] + ["field.png"] * checks, log
         jobs = service.journal.jobs()
         assert len(jobs) == 2
         for job in jobs:
@@ -217,7 +240,14 @@ def scenario(tab, service, settings):
             assert record["state"] == "done"
             assert all(
                 s not in str(record)
-                for s in ["private-sign", "private-tag", "mock-artist", FILES, settings.api_key]
+                for s in [
+                    "private-sign",
+                    "private-tag",
+                    "mock-artist",
+                    FILES,
+                    "postimages/",
+                    settings.api_key,
+                ]
             )
         print(
             "Checked review reset, explicit delete consent, marks, position, journal and retained uploads",
@@ -245,7 +275,7 @@ def scenario(tab, service, settings):
             print("Verified three slices in each direction through chrome.scripting", flush=True)
         assert len(service.versions(reverse["library"], reverse["project"])) == 1
         assert editor() == now
-        assert log.count("field.png") == log.count("pole-cover.jpg") == 2, log
+        assert log.count("field.png") == checks + 2 and log.count("pole-cover.jpg") == 2, log
         print(
             "Checked reverse transfer from the bound tab, JPEG and media hashes, no extra writes",
             flush=True,

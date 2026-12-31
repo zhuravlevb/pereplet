@@ -423,6 +423,31 @@ export function inEditor(job, realm = globalThis) {
     return { text, caption, ...(Object.keys(details).length ? { details } : {}) }
   }
 
+  // GetMany can replace an uploaded image with a container of renditions.
+  // Only the single original bound to this attachment can prove its contents.
+  const imageStyles = ['image', 'two_pictures', 'slider', 'dual_greeting']
+  function originalImage(a) {
+    const valid = (id) => fileId(id) && !['null', 'undefined', '0'].includes(id)
+    if (a.isDeleted || !valid(a.fileContainerId) || !Array.isArray(a.files)) return
+    const originals = a.files.filter((f) => f?.size === 'original')
+    if (originals.length !== 1) return
+    const f = originals[0]
+    if (
+      f.type !== 'postimages' ||
+      f.isDeleted ||
+      f.inProgress ||
+      f.containerId !== a.fileContainerId ||
+      !valid(f.fileId) ||
+      typeof f.url !== 'string'
+    )
+      return
+    const base = 'https://files.mediiia.ru/'
+    const path = f.url.startsWith(base) ? f.url.slice(base.length) : f.url
+    const match = /^postimages\/\d{1,8}\/([\w-]+)\/([\w-]+)\.(?:png|jpe?g|gif)$/i.exec(path)
+    if (match && match[1] === f.containerId && match[2] === f.fileId)
+      return { fileId: f.fileId, url: base + path }
+  }
+
   // Bind a model file and poster independently. A public rendition is never
   // guessed from an ID. Some versions expose a preview URL without a file ID.
   function sources(row) {
@@ -434,6 +459,22 @@ export function inEditor(job, realm = globalThis) {
         (meta.source === 'models3d' ||
           /\.(?:fbx|glb)$/i.test(meta.fileName || a.text || '') ||
           a.text?.includes('/model3dpackages/'))
+      const variants =
+        imageStyles.includes(row.style) &&
+        Array.isArray(a.files) &&
+        a.files.some((f) => f?.type === 'postimages' || f?.size === 'original')
+      if (variants) {
+        const original = originalImage(a)
+        // An ambiguous or unfinished set of variants cannot fall back to a
+        // thumbnail, a container ID or an unrelated field on the attachment.
+        items.push({
+          key: original?.fileId ?? null,
+          refs: original ? [original.url] : [],
+          original,
+          waiting: !original && a.files.some((f) => f?.size === 'original' && f.inProgress),
+        })
+        continue
+      }
       const refs = Array.isArray(a.files)
         ? a.files.flatMap((f) => (typeof f === 'string' ? [f] : Object.values(f || {})))
         : []
@@ -488,6 +529,7 @@ export function inEditor(job, realm = globalThis) {
     const cap = (type.startsWith('image/') ? 16 : 128) * 1024 * 1024
     const res = await deadline(
       fetch(src, {
+        cache: 'no-store',
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
         redirect: 'error',
@@ -1105,7 +1147,7 @@ export function inEditor(job, realm = globalThis) {
           r.attachments?.map((a) => [
             a.postAttachmentId,
             a.fileContainerId,
-            a.file?.fileId,
+            (imageStyles.includes(r.style) && originalImage(a)?.url) || a.file?.fileId,
             a.description,
             a.additionalInfo,
           ]),
@@ -1298,7 +1340,7 @@ export function inEditor(job, realm = globalThis) {
         return { ok: true, stamp, title, count: 0 }
       }
       must(job.stamp === stamp && job.count === rows.length, conflict)
-      if (job.op === 'verify') return { ok: true, count: rows.length, stamp }
+      if (job.op === 'verify' && !job.images) return { ok: true, count: rows.length, stamp }
       guard()
       const { userId, reason } = draftAccess(project)
       must(!reason, reason)
@@ -1308,6 +1350,48 @@ export function inEditor(job, realm = globalThis) {
         const access = draftAccess(p)
         must(!access.reason, access.reason)
         must(access.userId === userId, 'draftAccount')
+      }
+      const orderError = 'Не удалось сверить порядок вложений. Проверьте черновик.'
+      // Check each changed ID in its own position. Only a digest of the pinned
+      // local file is accepted. Neither thumbnails nor image URLs cross the bridge.
+      async function verifyImages(files, uploaded, digests) {
+        const keys = files.map((item) => item.key)
+        must(
+          Array.isArray(uploaded) &&
+            uploaded.length === files.length &&
+            files.length > 0 &&
+            files.length <= 15 &&
+            uploaded.every(fileId) &&
+            new Set(uploaded).size === uploaded.length &&
+            Array.isArray(digests) &&
+            digests.length === files.length &&
+            keys.every(fileId) &&
+            new Set(keys).size === keys.length &&
+            files.every(
+              (item, i) =>
+                item.key === uploaded[i] ||
+                (!uploaded.includes(item.key) &&
+                  item.original?.fileId === item.key &&
+                  /^[a-f0-9]{64}$/.test(digests[i])),
+            ),
+          orderError,
+        )
+        for (const [i, item] of files.entries()) {
+          if (item.key === uploaded[i]) continue
+          guard()
+          confirmActor(project)
+          const { bytes } = await downloaded(item)
+          must((await digestOf(bytes)) === digests[i], orderError)
+        }
+        guard()
+        confirmActor(project)
+        return keys
+      }
+      if (job.op === 'verify') {
+        const saved = rows.at(-1)
+        must(saved && saved.postId === job.images.remoteId && imageStyles.includes(saved.style), conflict)
+        const images = await verifyImages(sources(saved), job.images.ids, job.images.digests)
+        return { ok: true, count: rows.length, stamp, images }
       }
       // A receipt only tells us when to re-read the actual posts. It never
       // substitutes for checking IDs, content, attachments and order.
@@ -1656,7 +1740,7 @@ export function inEditor(job, realm = globalThis) {
         (typeof result === 'string' ? result : '')
       const mismatch =
         'Содержимое блока отличается от плана. Проверьте текст, вложения и настройки в черновике.'
-      const orderError = 'Не удалось сверить порядок вложений. Проверьте черновик.'
+      let verifiedImages
       async function verifyPost(count) {
         for (const wait of [0, 650, 1600, 3200, 5000]) {
           if (wait) await delay(wait)
@@ -1678,20 +1762,6 @@ export function inEditor(job, realm = globalThis) {
           if (style === 'model') must(fileId(confirmedId) && saved.postId === confirmedId, conflict)
           const found = sources(saved)
           if (found.length !== count) continue
-          for (let i = 0; i < count; i++) {
-            const a = saved.attachments?.[i]
-            if (found[i].key === ids[i] || a?.fileContainerId === ids[i] || a?.file?.fileId === ids[i])
-              continue
-            // The model service may expose package and preview URLs instead of upload IDs.
-            must(style === 'model' && /^[a-f0-9]{64}$/.test(job.block.digests?.[i]), orderError)
-            const { bytes } = await downloaded(found[i])
-            const digest = await crypto.subtle.digest('SHA-256', bytes)
-            must(
-              Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('') ===
-                job.block.digests[i],
-              orderError,
-            )
-          }
           const fields = decode(saved)
           must(
             markup(fields.text) === markup(text) &&
@@ -1700,6 +1770,21 @@ export function inEditor(job, realm = globalThis) {
               JSON.stringify(stable(fields.details || {})) === JSON.stringify(stable(x)),
             mismatch,
           )
+          if (imageStyles.includes(style)) {
+            if (found.some((item) => item.waiting)) continue
+            if (found.some((item, i) => item.key !== ids[i]))
+              verifiedImages = await verifyImages(found, ids, job.block.digests)
+          } else {
+            for (let i = 0; i < count; i++) {
+              const a = saved.attachments?.[i]
+              if (found[i].key === ids[i] || a?.fileContainerId === ids[i] || a?.file?.fileId === ids[i])
+                continue
+              // The model service may expose package and preview URLs instead of upload IDs.
+              must(style === 'model' && /^[a-f0-9]{64}$/.test(job.block.digests?.[i]), orderError)
+              const { bytes } = await downloaded(found[i])
+              must((await digestOf(bytes)) === job.block.digests[i], orderError)
+            }
+          }
           return next
         }
         throw new Stop('Блок пока не появился целиком. Проверьте черновик вручную перед повтором.')
@@ -1726,7 +1811,12 @@ export function inEditor(job, realm = globalThis) {
           next = await verifyPost(i + 1)
         }
       }
-      return { ok: true, count: next.length, stamp: await fingerprint(next) }
+      return {
+        ok: true,
+        count: next.length,
+        stamp: await fingerprint(next),
+        ...(verifiedImages ? { images: verifiedImages } : {}),
+      }
     } catch (e) {
       return {
         ok: false,

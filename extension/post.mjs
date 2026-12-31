@@ -2,6 +2,7 @@
 import { check, layouts, normalize } from './model.mjs'
 
 const ink = { heading: '#151515', medium: '#000000', quote: '#000000', link: '#000000' }
+export const imagePost = (type) => ['image', 'pair', 'slider', 'dual_greeting'].includes(type)
 export const chartColors = ['#1B3D9C', '#666666', '#909090']
 export const chartNames = {
   line: 'Линейная',
@@ -48,9 +49,9 @@ export function nativeBlock(b, ids, files = {}) {
   }
   if (['audio', 'model'].includes(b.type) && ids.length) {
     plan.names = b.files
-    if (b.type === 'model' && b.media) plan.digests = b.media
     plan.sizes = ids.map((id) => files[id]?.size || 0)
   }
+  if ((b.type === 'model' || imagePost(b.type)) && b.media) plan.digests = b.media
   return plan
 }
 export function readFields(row, id) {

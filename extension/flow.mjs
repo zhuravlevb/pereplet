@@ -1,5 +1,6 @@
 import {normalize, check} from './model.mjs'
-import {nativeBlock} from './post.mjs'
+import {imagePost, nativeBlock} from './post.mjs'
+import {fileBytes, hash} from './bytes.mjs'
 
 export async function transfer({plan,send,readAsset,progress,initial,stop}) {
   const clean = normalize(plan)
@@ -12,15 +13,16 @@ export async function transfer({plan,send,readAsset,progress,initial,stop}) {
   }
   for (const [i,b] of clean.blocks.entries()) {
     check(!stop(), 'Остановлено по вашей просьбе.')
-    const ids=[]
+    const ids=[], media=[]
     for (const name of (b.files||[])) {
       progress(i, 'Загружаю ' + name)
       const file = await readAsset(name)
+      if(imagePost(b.type)) media.push(await hash(fileBytes(file)))
       const r=await call('upload',{file})
       check(r.fileId, 'Редактор не вернул идентификатор файла.')
       ids.push(r.fileId)
     }
-    const block=nativeBlock(b,ids)
+    const block=nativeBlock(media.length ? {...b,media} : b,ids)
     progress(i, 'Сохраняю блок '+(i+1))
     state=await call('append',{block})
     check(state.count===i+1 && state.stamp, 'Редактор подтвердил неожиданное число блоков.')

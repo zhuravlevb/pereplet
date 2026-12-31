@@ -114,6 +114,8 @@ const positions = () => rows.forEach((post, i) => (post.position = i))
 const posts = {
   addLongReadPost(b, done, fail) {
     assert(b.id === actor && b.lgid === lgid && b.num === rows.length)
+    if (b.style === 'image') assert(b.imageid === 'upload1')
+    const containerId = 'c'.repeat(32)
     const postId = 'post' + serial++
     log.push('add:' + b.style)
     rows.push({
@@ -134,8 +136,15 @@ const posts = {
         ? [
             {
               postAttachmentId: 'attached',
-              fileContainerId: b.imageid,
-              files: [{ url: 'https://files.mediiia.ru/local/field.png' }],
+              fileContainerId: containerId,
+              file: null,
+              files: ['w400', 'original', 'w800'].map((size) => ({
+                size,
+                type: 'postimages',
+                containerId,
+                fileId: 'saved-' + size,
+                url: 'postimages/1/' + containerId + '/saved-' + size + '.png',
+              })),
             },
           ]
         : [],
