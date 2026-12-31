@@ -61,7 +61,8 @@ def scenario(tab, service, settings):
             route.fulfill(
                 content_type="text/html",
                 body="""<!doctype html>
-                <div id="root"><div class="project-edit-longread">Offline test</div></div>
+                <div id="root"><div class="project-edit-longread">
+                <div id="anchor-navigation-portal"></div>Offline test</div></div>
                 <div id="lg-presentation-portal"><div></div></div>""",
             )
         elif req.url in (FILES + name for name in sample):
@@ -123,6 +124,32 @@ def scenario(tab, service, settings):
         btn("Подключить").click()
         page.locator(".card-body").filter(has_text=title).click()
         btn("Перенести").click()
+
+        # No browser sign-in, site requests or real profiles. Retry from the
+        # same panel and verify each denial comes before the first upload.
+        def blocked(reason):
+            btn("Перенести в HSE Design").click()
+            page.get_by_text(reason, exact=False).first.wait_for()
+            assert btn("Перенести в черновик HSE Design").count() == 0
+            assert editor()["log"] == [] and tab.evaluate("window.checkUploads()") == {}
+            text = page.locator("body").inner_text()
+            assert "mock-artist" not in text and "private-sign" not in text
+            assert "Запись недоступна" not in text
+
+        tab.evaluate("checkEditor().project.status = 10")
+        blocked("Проект уже доступен по ссылке")
+        tab.evaluate("Object.assign(checkEditor().project, { status: 0, coAuthorIds: ['other'] })")
+        blocked("У проекта есть соавторы")
+        tab.evaluate("checkEditor().project.coAuthorIds = []; checkEditor().context.isLMSMain = true")
+        blocked("Проект связан с курсом")
+        tab.evaluate("checkEditor().context.isLMSMain = false; localStorage.setItem('userId', 'other')")
+        blocked("Вкладка редактора и браузер указывают на разные профили")
+        tab.evaluate("localStorage.removeItem('userId'); checkEditor().context.profileId = null")
+        blocked("Pereplet не видит активный профиль")
+        shot("56-profile-check")
+        tab.evaluate("checkEditor().context.profileId = 'mock-artist'")
+        tab.evaluate("checkEditor().project.teams = [{moderationType: 3}]")
+        print("Checked draft diagnostics, retry, missing storage ID and regular team editor", flush=True)
         btn("Перенести в HSE Design").click()
         expect(btn("Перенести в черновик HSE Design")).to_be_enabled()
         expect(page.locator(".op-list .swatch rect")).to_have_css("fill", "rgb(21, 52, 40)")

@@ -555,7 +555,7 @@ export function inEditor(job, realm = globalThis) {
   if (job === null && realm === null) return { encode, decode }
   return submit()
   async function submit() {
-    const { location, document, localStorage } = realm
+    const { location, document } = realm
     const reading = job.op === 'snapshot' || job.op === 'media'
     const article = (reading || job.op === 'take' || job.op === 'discard') && job.article === true
     const id = job.project
@@ -797,36 +797,16 @@ export function inEditor(job, realm = globalThis) {
         must(res.ok, 'Редактор отклонил чтение. HTTP ' + res.status + '. Проверьте вход в аккаунт.')
         return res.json()
       }
-      function draft(p) {
-        must(
-          p?.projectId === id && /^[a-f0-9]{32}$/i.test(p.longreadId) && p.status === 0,
-          'Откройте неопубликованный черновик.',
-        )
-        must(
-          !p.isBook &&
-            !p.isPaidContent &&
-            !p.isProtected &&
-            !p.isBilingual &&
-            ['container', 'fluid'].includes(p.projectType || p.longread?.viewType || 'container') &&
-            !(p.teams || []).some((t) => t?.moderationType === 3) &&
-            !(p.contexts || []).some((c) => /lmsproject|lmshseproject/i.test(c)),
-          'Для импорта нужен обычный одноязычный лонгрид без ограничений доступа, вне LMS.',
-        )
-        must(!p.coAuthorIds?.length, 'Добавьте соавторов после импорта, чтобы избежать одновременных правок.')
-      }
       const project = await deadline(read(ProjectAPI.Get({ idProject: id })), 20000)
-      if (reading) {
-        must(
-          project?.projectId === id &&
-            /^[a-f0-9]{32}$/i.test(project.longreadId) &&
-            (article ? [1, 10].includes(project.status) : [0, 1, 10].includes(project.status)) &&
-            !project.isPaidContent &&
-            !project.isProtected &&
-            !project.isBilingual &&
-            !project.isBook,
-          'Не удалось прочитать обычный одноязычный проект.',
-        )
-      } else draft(project)
+      must(
+        project?.projectId === id && /^[a-f0-9]{32}$/i.test(project.longreadId),
+        'Не удалось прочитать обычный одноязычный проект.',
+      )
+      must((article ? [1, 10] : [0, 1, 10]).includes(project.status), 'draftStatus')
+      must(!project.isPaidContent && !project.isProtected, 'draftRestricted')
+      must(!project.isBilingual, 'draftBilingual')
+      must(!project.isBook, 'draftBook')
+      const regularViews = ['container', 'fluid', 'shadow']
       const lgid = project.longreadId
       const title = String(project.title?.find((x) => x.lang?.toLowerCase() === 'ru')?.name || '').slice(
         0,
@@ -858,7 +838,7 @@ export function inEditor(job, realm = globalThis) {
               p.project.longreadId !== lgid ||
               p.project.status !== 0 ||
               p.isBilingual ||
-              !['container', 'fluid'].includes(p.vTYPE) ||
+              !regularViews.includes(p.vTYPE) ||
               !hex(p.currentColor) ||
               typeof p.hasCover !== 'boolean' ||
               typeof p.onColorChange !== 'function' ||
@@ -875,6 +855,82 @@ export function inEditor(job, realm = globalThis) {
           }
         }
         if (found.size === 1) return found.values().next().value
+      }
+      // The longread provider around this portal derives profileId from useProfile().
+      // Only accept the mounted editor for this exact project AND longread. Never
+      // infer the active user from an author field or export identifiers to the UI.
+      function boundContext() {
+        let context
+        for (const el of document.querySelectorAll?.('#anchor-navigation-portal') || []) {
+          const key = Object.keys(el).find((k) => k.startsWith('__reactFiber$'))
+          let node = key && el[key]
+          for (let depth = 0; node && depth < 16; depth++, node = node.return) {
+            const v = node.memoizedProps?.value
+            if (
+              v?.projectId !== id ||
+              v.longreadId !== lgid ||
+              !Array.isArray(v.anchors) ||
+              !Object.hasOwn(v, 'profileId') ||
+              typeof v.isEditable !== 'boolean'
+            )
+              continue
+            if (context) return { ambiguous: true }
+            context = {
+              profile: v.profileId,
+              editable: v.isEditable && !v.disableNewPosts,
+              course: v.isLMSMain || v.isLMS || v.isLMSExamEdit,
+              regular: v.isLMSMain === false || v.isLMS === false,
+              firstAsCover: !!v.coverContent?.firstAsCover,
+            }
+            break
+          }
+        }
+        return context
+      }
+      // A team may also be used by a course. On HSE Design the team flag alone
+      // does not identify a course. Require positive evidence of a regular editor.
+      function draftAccess(p, identify = true) {
+        if (article) return { reason: 'draftArticle' }
+        if (p.status === 10) return { reason: 'draftLink' }
+        if (p.status === 1) return { reason: 'draftPublished' }
+        if (p.status !== 0) return { reason: 'draftStatus' }
+        if (![p.contexts, p.teams, p.coAuthorIds, p.coAuthors].every((v) => v == null || Array.isArray(v)))
+          return { reason: 'draftMetadata' }
+        const view = p.projectType || p.longread?.viewType || 'container'
+        const live = boundContext()
+        if (live?.ambiguous) return { reason: 'draftMetadata' }
+        if (live?.course || p.contexts?.some((c) => /^(?:lmsproject|lmshseproject)$/i.test(c)))
+          return { reason: 'draftCourse' }
+        if (
+          live?.firstAsCover ||
+          ['t-shape', 'fixed-ratio-large', 'fixed-ratio-small', 'animated'].includes(view)
+        )
+          return { reason: 'draftSlides' }
+        if (!regularViews.includes(view)) return { reason: 'draftView' }
+        if (live && !live.editable) return { reason: 'draftLocked' }
+        if (p.coAuthorIds?.length || p.coAuthors?.length) return { reason: 'draftShared' }
+        if (p.teams?.some((t) => t?.moderationType === 3) && !live?.regular && !controls())
+          return { reason: 'draftTeam' }
+        if (!identify) return {}
+        let stored
+        try {
+          stored = realm.localStorage?.getItem('userId')
+        } catch {
+          return { reason: 'draftStorage' }
+        }
+        const valid = (value) => fileId(value) && !['null', 'undefined', '0'].includes(value)
+        if (live && !valid(live.profile)) return { reason: 'draftProfile' }
+        if (live && valid(stored) && stored !== live.profile) return { reason: 'draftAccount' }
+        const userId = live?.profile || stored
+        if (!valid(userId)) return { reason: 'draftProfile' }
+        const owner = p.authorId || p.author?.accountId || p.creatorId
+        if (owner && owner !== userId) return { reason: 'draftOwner' }
+        if (!valid(stored) && !owner) return { reason: 'draftProfile' }
+        return { userId }
+      }
+      if (!reading) {
+        const { reason } = draftAccess(project, false)
+        must(!reason, reason)
       }
       const coverRefs = (p) =>
         Array.isArray(p.titleImages)
@@ -939,7 +995,15 @@ export function inEditor(job, realm = globalThis) {
           if (wait) await delay(wait)
           guard()
           const fresh = await deadline(read(ProjectAPI.Get({ idProject: id })), 20000)
-          draft(fresh)
+          must(
+            fresh?.projectId === id &&
+              !fresh.isBook &&
+              !fresh.isProtected &&
+              !fresh.isPaidContent &&
+              !fresh.isBilingual,
+            conflict,
+          )
+          confirmActor(fresh)
           must(
             fresh.longreadId === lgid &&
               (fresh.title?.find((x) => x.lang?.toLowerCase() === 'ru')?.name || '').slice(0, 150) === title,
@@ -951,7 +1015,6 @@ export function inEditor(job, realm = globalThis) {
         throw new Stop('Редактор не подтвердил оформление. Проверьте карточку проекта перед продолжением.')
       }
       async function changeSetting() {
-        must(localStorage.getItem('userId'), 'Войдите в HSE Design.')
         if (job.op === 'background') {
           const control = controls()
           must(
@@ -1067,7 +1130,7 @@ export function inEditor(job, realm = globalThis) {
       const stamp = await fingerprint(rows)
       // Only a draft's owner can revise existing content. Do not copy raw
       // posts, the account ID or editor controls to the extension journal.
-      function editOptions() {
+      function editOptions(userId) {
         const none = { replace: [], remove: [], move: false }
         if (
           article ||
@@ -1076,7 +1139,7 @@ export function inEditor(job, realm = globalThis) {
           project.isAdaptiveCard ||
           card.state === 'pending' ||
           !project.authorId ||
-          localStorage.getItem('userId') !== project.authorId ||
+          userId !== project.authorId ||
           document.activeElement?.matches?.('input,textarea,[contenteditable=true]') ||
           Array.from(document.querySelectorAll?.('input[type=file]') || []).some((el) => el.files?.length) ||
           new Set(rows.map((r) => r.postId)).size !== rows.length ||
@@ -1204,15 +1267,7 @@ export function inEditor(job, realm = globalThis) {
           }
           return { ok: true, base64: encodeSlice(bytes), mime }
         }
-        let writable = false
-        if (!article && project.status === 0) {
-          try {
-            draft(project)
-            writable = !!localStorage.getItem('userId')
-          } catch {
-            /* read-only */
-          }
-        }
+        const { userId, reason } = draftAccess(project)
         must(rows.length <= 1000 && new Set(rows.map((r) => r.postId)).size === rows.length, conflict)
         const blocks = rows.map((r) => {
           must(
@@ -1227,10 +1282,10 @@ export function inEditor(job, realm = globalThis) {
           stamp,
           title,
           count: rows.length,
-          writable,
+          writable: !reason,
           status: project.status,
           blocks,
-          ...(writable ? { edits: editOptions() } : {}),
+          ...(reason ? { readOnlyReason: reason } : { edits: editOptions(userId) }),
           modelEndpoint,
           card,
         }
@@ -1245,10 +1300,19 @@ export function inEditor(job, realm = globalThis) {
       must(job.stamp === stamp && job.count === rows.length, conflict)
       if (job.op === 'verify') return { ok: true, count: rows.length, stamp }
       guard()
+      const { userId, reason } = draftAccess(project)
+      must(!reason, reason)
+      // Preparing a large upload or waiting for the first 3D post can span
+      // a profile switch. Check the actor again after those asynchronous gaps.
+      function confirmActor(p) {
+        const access = draftAccess(p)
+        must(!access.reason, access.reason)
+        must(access.userId === userId, 'draftAccount')
+      }
       // A receipt only tells us when to re-read the actual posts. It never
       // substitutes for checking IDs, content, attachments and order.
       async function changePost(patch) {
-        const edits = editOptions()
+        const edits = editOptions(userId)
         const position = rows.findIndex((r) => r.postId === job.remoteId)
         must(position >= 0, conflict)
         guard()
@@ -1333,6 +1397,7 @@ export function inEditor(job, realm = globalThis) {
         if (job.cover) must(card.canCover && mime === 'image/jpeg', conflict)
         const bytes = await uploadBytes(job.file)
         guard()
+        confirmActor(project)
         const file = new File([bytes], name, { type: mime })
         let uploader
         const host = document.createElement('div')
@@ -1508,8 +1573,6 @@ export function inEditor(job, realm = globalThis) {
       const position = rows.length
       const post = encode(job.block, id, titleText)
       if (job.op === 'replace') return await changePost(post)
-      const userId = localStorage.getItem('userId')
-      must(userId, 'Войдите в HSE Design.')
       const attachments = ids.map((id) => ({ id, text: '', caption: '' }))
       guard()
       const result = await deadline(
@@ -1647,6 +1710,7 @@ export function inEditor(job, realm = globalThis) {
           // Each request may change the remote draft even if the response is lost.
           // Never repeat a POST on timeout. A fresh snapshot reconciles the journal.
           guard()
+          confirmActor(project)
           const payload = { projectId: id, fileId: ids[i], fileName: names[i] }
           if (!i) Object.assign(payload, { postId: confirmedId, additionalData: {} })
           const response = await deadline(

@@ -194,16 +194,24 @@ for (const action of ['replace', 'move', 'remove'])
     assert.equal(ops.length, 1)
   })
 
+test('Сверка сообщает о смене владельца до любых попыток записи', async () => {
+  const { f, local, plan, io, ops } = await setup({ blocks: [0, 4] })
+  f.project.authorId = 'someone-else'
+  local.blocks[0].text = 'Изменено'
+  const result = await plan()
+  assert.equal(result.ready, false)
+  assert.equal(result.reason, 'draftOwner')
+  await assert.rejects(execute(result.job, io), /draftOwner/)
+  assert.deepEqual(ops, [])
+  assert.equal(f.uploads.length, 1)
+})
+
 test('Нельзя очистить черновик, изменить карточку, заменить файл или тип, затереть неизвестные настройки', async () => {
   for (const edit of [
     ({ local }) => (local.blocks = [{ id: 'new', type: 'text', text: 'Вместо всей работы' }]),
     ({ local }) => (local.meta.title = 'Другая работа'),
     ({ local }) => (local.validation.assets[0].copy = 'f'.repeat(64)),
     ({ local }) => (local.blocks[0] = { id: 'b0', type: 'heading', text: 'Заголовок' }),
-    ({ f, local }) => {
-      f.project.authorId = 'someone-else'
-      local.blocks[0].text = 'Изменено'
-    },
     ({ f, local }) => {
       f.rows[0].additionalInfo.push({ name: 'foreign', value: 'secret' })
       local.blocks.shift()

@@ -1,3 +1,5 @@
+import { draftMessages } from './draft.mjs'
+
 let locale = 'ru'
 export const language = () => locale
 export function setLanguage(value) {
@@ -146,6 +148,7 @@ export const labels = (key) =>
 
 export function explain(err) {
   const key = typeof err === 'string' ? err : err?.message
+  if (Object.hasOwn(draftMessages, key)) return t(...draftMessages[key])
   const text = {
     chooseFiles: t('Сначала выберите файлы.', 'Choose files first.'),
     playerLink: t(
@@ -263,10 +266,6 @@ export function explain(err) {
     differentTitle: t(
       'Названия различаются. Скопируйте название из Pereplet в черновик и проверьте ещё раз.',
       'Set the editor title to match this Pereplet version and check again.',
-    ),
-    readOnly: t(
-      'Запись недоступна. Войдите в аккаунт и откройте отдельный пустой черновик.',
-      'Read-only project. Sign in and open a separate empty draft.',
     ),
     manualEdit: t(
       'Pereplet не может внести все правки в этот черновик. Внесите их в редакторе или перенесите версию в новый черновик.',

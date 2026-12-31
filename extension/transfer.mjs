@@ -7,6 +7,7 @@ import {
   sendSiteAppearance,
 } from './site-appearance.mjs'
 import { fileBytes } from './bytes.mjs'
+import { readOnlyReason } from './draft.mjs'
 import { check, measure } from './model.mjs'
 import { planTypography, printVersion, restoreSpelling, typesetText } from './typesetter.mjs'
 import {
@@ -113,7 +114,7 @@ export async function planTransfer({
   check(snapshot || create, 'missing')
   const disk = kind === 'pull' ? null : onDisk(local)
   if (kind === 'push' && !create) {
-    check(snapshot.writable, 'readOnly')
+    check(snapshot.writable, readOnlyReason(snapshot))
     check(snapshot.count === 0, 'notEmpty')
     const same = (v) => snapshot.title.replaceAll('\u00a0', ' ') === v.replaceAll('\u00a0', ' ')
     check(same(disk.title) || (typography && same(typesetText(disk.title))), 'differentTitle')
@@ -183,7 +184,6 @@ export async function planTransfer({
     if (reason === 'same' && (body.localOps.length || body.remoteOps.length || conflicts.length))
       reason = null
   } else await planSiteAppearance(job, local, editor, { cover, background })
-  if (body.remoteOps.length && !create && !snapshot.writable) reason = 'readOnly'
   if (!editor.model && body.remoteOps.some((op) => !allowSiteOp(job, op))) reason = 'manualEdit'
   if (
     !editor.model &&
@@ -191,6 +191,7 @@ export async function planTransfer({
     body.remoteOps.some((op) => body.desired.blocks.find((b) => b.id === op.id)?.type === 'model')
   )
     reason = 'modelEndpoint'
+  if (body.remoteOps.length && !create && !snapshot.writable) reason = readOnlyReason(snapshot)
   if (!reason && ready) legacy(printVersion(body))
   return { job, conflicts, ready: ready && !reason, reason, choices }
 }
@@ -211,7 +212,8 @@ function checkAfter(previous, current, pending, body) {
     )
     return
   }
-  check(current?.writable && previous?.writable, 'readOnly')
+  check(current?.writable, readOnlyReason(current))
+  check(previous?.writable, readOnlyReason(previous))
   check((op.action === 'title' ? op.title : previous.title) === current.title, 'stale')
   if (op.action === 'appearance') {
     check(current.stamp === previous.stamp && sameAppearance(current.appearance, op.value), 'uncertain')
@@ -367,6 +369,7 @@ function verifyTarget(job, editor) {
     job.target === (editor.model ? 'model:' : 'hse:') + editor.id && !['done', 'stopped'].includes(job.state),
     'target',
   )
+  checkWriteAccess(b, b.expected)
   check(
     editor.model ||
       (!b.create &&
@@ -376,6 +379,13 @@ function verifyTarget(job, editor) {
   )
   legacy(b.desired)
   if (b.print) legacy(printVersion(b))
+}
+
+// A sign-out or a new co-author need not change the block fingerprint.
+// Check again before a resume or upload, while keeping reverse transfers usable.
+function checkWriteAccess(body, snapshot) {
+  if (body.cursor < body.remoteOps.length && !(body.create && !body.expected))
+    check(snapshot?.writable, readOnlyReason(snapshot))
 }
 
 async function reconcile(job, io, current) {
@@ -396,6 +406,7 @@ export async function inspectResume(job, io) {
   const observed = structuredClone(job)
   const current = await io.editor.send({ op: 'snapshot' })
   if (observed.body.pending) await reconcile(observed, io, current)
+  checkWriteAccess(observed.body, current)
   check(snapEqual(current, observed.body.expected), 'stale')
   const doc = await ensureLocal(observed, io)
   if (observed.body.localDone) {
@@ -444,6 +455,7 @@ export async function execute(job, io) {
       await record('reconciled', { action })
     }
     await ensureLocal(job, io)
+    checkWriteAccess(b, current)
     check(snapEqual(current, b.expected), 'stale')
     // Consent is per review. Never persist it in the resumable journal.
     check(!needsRemovalConsent(job) || io.confirmRemove === true, 'confirmRemove')

@@ -20,7 +20,19 @@ localStorage.setItem('userId', actor)
 const log = []
 const rows = []
 const receipts = {}
-window.checkEditor = () => ({ log, rows, project })
+const context = {
+  projectId: id,
+  longreadId: lgid,
+  profileId: actor,
+  anchors: [],
+  isLMS: false,
+  isLMSMain: false,
+  isEditable: true,
+}
+document.querySelector('#anchor-navigation-portal').__reactFiber$test = {
+  return: { memoizedProps: { value: context } },
+}
+window.checkEditor = () => ({ log, rows, project, context })
 window.checkUploads = () => ({ ...receipts })
 const assert = (ok) => {
   if (!ok) throw Error('Unexpected request in the offline editor')

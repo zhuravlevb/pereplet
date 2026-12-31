@@ -114,10 +114,10 @@ export function fixture(opts={}){
   // Mirror the isolated function serialization used by scripting.executeScript.
   const call=vm.runInNewContext('('+inEditor.toString()+')',{
     location, crypto, atob, btoa, TextEncoder, File, URL, setTimeout, clearTimeout, AbortSignal, fetch:opts.fetch,
-    localStorage:{getItem(k){keys.push(k);assert.equal(k,'userId');return 'author-demo'}},
+    localStorage:opts.storage??{getItem(k){keys.push(k);assert.equal(k,'userId');return 'author-demo'}},
     document:{activeElement:opts.activeElement,
       querySelector:q=>q==='#lg-presentation-portal'?opts.portal:q==='#root .project-edit-longread'&&!opts.noEditor,
-      querySelectorAll:q=>q==='input[type=file]'?(opts.inputs||[]):[],createElement:tag=>({tag})},
+      querySelectorAll:q=>q==='input[type=file]'?(opts.inputs||[]):q==='#anchor-navigation-portal'?(opts.anchors||[]):[],createElement:tag=>({tag})},
     webpackChunkburgundy_geography_desktop:chunks
   })
   const send=async job=>structuredClone(await call({...job,project:id}))

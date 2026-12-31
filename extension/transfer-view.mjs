@@ -60,8 +60,8 @@ const bindingHint = () =>
   )
 const modelHint = () =>
   t(
-    'Учебный черновик хранится в этом браузере. Pereplet ничего не отправляет на сайт.',
-    'This test draft stays in your browser. Pereplet sends nothing to the site.',
+    'Пробный черновик хранится только в этом браузере. На HSE Design он не появится.',
+    'This test draft stays in your browser. It will not appear on HSE Design.',
   )
 function getEditor(mode, id) {
   if (mode === 'model') return new ModelEditor(store, id)
