@@ -35,6 +35,12 @@ def scenario(page, service, settings):
                 return r.left>=-1 && r.right<=innerWidth+1
             })
         }"""), f"Overflow at {width}px"
+        assert page.evaluate("""() => [...document.querySelectorAll('.flow-step .segmented button')].every(b=>{
+            const text = document.createRange()
+            text.selectNodeContents(b)
+            const rect = text.getBoundingClientRect()
+            return rect.width <= b.clientWidth && rect.height < 1.6 * parseFloat(getComputedStyle(b).fontSize)
+        })"""), f"Draft label wraps or overflows at {width}px"
 
     def shot(name):
         page.mouse.move(0, 0)
@@ -67,6 +73,21 @@ def scenario(page, service, settings):
         key.fill(settings.api_key)
         btn("Подключить").click()
         page.locator(".card img").first.wait_for()
+        viewport(320)
+        expect(page.get_by_role("searchbox", name="Поиск презентаций")).to_be_visible()
+        # A control can fit on screen while the native field clips its text.
+        assert page.evaluate("""() => {
+            const ctx = document.createElement('canvas').getContext('2d')
+            const fields = document.querySelectorAll('.tools select, .tools input[type=search]')
+            return [...fields].every(field => {
+                const css = getComputedStyle(field)
+                ctx.font = css.fontWeight + ' ' + css.fontSize + ' ' + css.fontFamily
+                ctx.letterSpacing = css.letterSpacing
+                const width = field.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+                const text = field.placeholder || field.selectedOptions[0].textContent
+                return ctx.measureText(text).width <= width
+            })
+        }""")
         viewport(1320, 840)
 
         btn("Новая презентация").click()
@@ -128,6 +149,7 @@ def scenario(page, service, settings):
         expect(btn("Блоки")).to_have_attribute("aria-expanded", "false")
         btn("Перенести").click()
         expect(steps).to_contain_text("Черновик")
+        viewport(320)
         viewport(375)
         shot("58-transfer-narrow")
         btn("Пробный черновик").click()

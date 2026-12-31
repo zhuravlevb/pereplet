@@ -511,7 +511,7 @@ export function libraryView() {
     }
     <div class="row tools">
       <div class="row">
-        <label class="search">${icon('search')}<input name="search" type="search" autocomplete="off" .value=${s.search} placeholder=${l('search')}
+        <label class="search">${icon('search')}<input name="search" type="search" autocomplete="off" .value=${s.search} placeholder=${t('Поиск', 'Search')}
             aria-label=${l('search')} @input=${(e) => {
               s.search = e.target.value
               nav.render()

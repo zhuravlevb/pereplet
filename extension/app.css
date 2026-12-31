@@ -126,11 +126,10 @@ textarea[name=text],textarea[name=value] {min-height:170px}
 input::placeholder,textarea::placeholder {color:var(--sub);opacity:1}
 .picker {display:inline-flex;position:relative;align-items:center;min-height:var(--button);border-radius:var(--control);max-width:100%;min-width:0}
 .picker svg {position:absolute;right:11px;width:17px;pointer-events:none}
-select {width:100%;max-width:100%;height:100%;min-height:inherit;appearance:none;border:0;border-radius:inherit;
+select {width:100%;max-width:100%;height:100%;min-height:inherit;appearance:none;border:1px solid var(--stroke);border-radius:inherit;
         background:transparent;padding:0 36px 0 16px;text-overflow:ellipsis}
 option {color:var(--ink);background:var(--surface)}
 .picker.wide {width:100%;background:var(--subtle)}
-.picker.wide select {border:1px solid var(--stroke)}
 .row {display:flex;align-items:center;gap:var(--unit);min-width:0}
 .wrap {flex-wrap:wrap}
 .stack,.fields {display:flex;flex-direction:column;min-width:0;gap:var(--unit)}
@@ -160,8 +159,6 @@ option {color:var(--ink);background:var(--surface)}
 .search:focus-within {color:var(--ink)}
 .search svg {width:18px;position:absolute;left:12px;pointer-events:none}
 .search input[type="search"] {background:var(--surface);color:var(--ink);padding:0 8px 0 40px}
-.tools .picker select {border:1px solid transparent}
-.tools .search input {border-color:var(--line)}
 .tools .picker,.tools .icon:not(.selected) {color:var(--sub)}
 .tools .picker:hover,.tools .icon:not(.selected):hover {color:var(--ink)}
 
@@ -395,6 +392,7 @@ summary {cursor:pointer}
 .settings-grid {padding-inline:var(--pad);background:var(--surface);border-radius:var(--radius)}
 .settings-grid .notes {display:flex;flex-direction:column;padding-block:var(--pad)}
 .config-group {border-top:1px solid var(--line)}
+.config-group:not([open])>.notes {display:none}
 .config-group>summary {display:flex;align-items:center;gap:12px;padding-block:20px;font-weight:500}
 .config-group>summary small {font-weight:400}
 .config-group>summary svg {margin-left:auto;color:var(--sub)}
@@ -552,10 +550,10 @@ progress:indeterminate::-webkit-progress-value,progress[value="0"]::-webkit-prog
   .tools .row {justify-content:space-between}
   .tools .row:last-child .picker {margin-right:auto}
   .tools .row .picker {font-size:13px;max-width:60%}
-  .tools .row:first-child .picker {max-width:40%}
-  .tools .picker select {padding-inline-start:4px}
-  .search {width:62%;font-size:13px}
-  .search:only-child {width:100%}
+  .tools .row:first-child .picker {min-width:124px;max-width:42%}
+  .tools .picker select {padding-inline:8px 28px}
+  .tools .picker svg {right:6px}
+  .search {flex:1;font-size:13px}
   .card {padding:12px;min-height:max(175px,100cqw)}
   .card .fine {font-size:12px;gap:4px}
   .card .status-symbol svg {width:14px;height:14px}
@@ -626,6 +624,7 @@ progress:indeterminate::-webkit-progress-value,progress[value="0"]::-webkit-prog
   .thumb,.thumb img {max-height:33vw}
   .topbar .journal-link {font-size:13px}
   .hero-actions {flex-wrap:wrap}
+  .flow-step .segmented button {flex-basis:auto}
   .step-list {font-size:12px}
   .step-list li+li::before {margin:0 0 0 4px}
   .step-list li {gap:4px}
