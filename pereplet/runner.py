@@ -1,4 +1,4 @@
-"""In-memory handoff to one opted-in browser. The browser never opens a port."""
+"""In-memory handoff to one configured browser. The browser never opens a port."""
 
 from __future__ import annotations
 
@@ -71,6 +71,10 @@ class Runner:
                     return Response(status_code=409)
                 self.client = client
                 self.valid_until = time.monotonic() + 3 * WAIT
+                # The local launcher waits for registration before exiting.
+                # Leave any pending work for the first normal poll.
+                if request.headers.get("pereplet-connect") == "1":
+                    return Response(status_code=204)
                 self.changed.wait_for(
                     lambda: self.client != client or (self.current and not self.current.claimed),
                     timeout=WAIT,

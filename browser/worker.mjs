@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { fork } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
@@ -70,17 +71,25 @@ export async function serve(browser, { base, key, origins, local, renderer, read
     'Pereplet-Worker': randomBytes(16).toString('hex'),
     'Pereplet-Mode': local ? 'local' : 'container',
   }
-  const options = { local, renderer, origins: origins.map((o) => approvedURL(o).origin) }
+  // An existing background worker must honour changes to the site list
+  // immediately, including when a second start reuses the same connection.
+  const allowed = () =>
+    (typeof origins === 'function' ? origins() : origins).map((o) => approvedURL(o).origin)
+  allowed()
+  let started = false,
+    failures = 0
   const send = (route, job, body) =>
     fetch(base + '/runner/' + route, {
       method: body === undefined ? 'GET' : 'POST',
       redirect: 'error',
-      headers: job ? { ...headers, 'Pereplet-Job': job } : headers,
+      headers: job
+        ? { ...headers, 'Pereplet-Job': job }
+        : local && !started && route === 'next'
+          ? { ...headers, 'Pereplet-Connect': '1' }
+          : headers,
       signal: AbortSignal.timeout(route === 'next' ? 25000 : 15000),
       body,
     })
-  let started = false,
-    failures = 0
   try {
     while (browser.isConnected() && !signal?.aborted) {
       let response
@@ -107,7 +116,7 @@ export async function serve(browser, { base, key, origins, local, renderer, read
       if (!/^[a-f0-9]{32}$/.test(task.id)) throw Error('invalid')
       let result = Buffer.alloc(0)
       try {
-        result = await render(browser, task, options)
+        result = await render(browser, task, { local, renderer, origins: allowed() })
         if (result.length > 128 * 1024 * 1024) result = Buffer.alloc(0)
       } catch (err) {
         // No provided URLs, credentials or job details in production logs.
@@ -120,13 +129,49 @@ export async function serve(browser, { base, key, origins, local, renderer, read
   }
 }
 
+// Wait only for the authenticated handoff. No command line key, PID file,
+// login item, listening port or dependency on an open terminal.
+async function background(config) {
+  const child = fork(fileURLToPath(import.meta.url), ['--local', config], {
+    detached: true,
+    windowsHide: true,
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+  })
+  const status = await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      child.kill()
+      resolve('offline')
+    }, 35000)
+    const done = (value) => {
+      clearTimeout(timer)
+      resolve(value)
+    }
+    child.once('message', done)
+    child.once('error', () => done('launch'))
+    child.once('exit', () => done('offline'))
+  })
+  if (child.connected) child.disconnect()
+  child.unref()
+  if (status !== 'ready' && status !== 'busy') throw Error(status)
+  console.log(
+    status === 'busy'
+      ? 'Pereplet · локальный браузер уже подключён.'
+      : 'Pereplet · локальный браузер подключён в фоновом режиме.',
+  )
+}
+
 async function main() {
   const local = process.argv[2] === '--local'
   const config = process.argv[3]
+  if (process.argv[2] === '--start-local') return background(config)
   const binary = local ? installedBrowser() : '/usr/lib/chromium/chromium-headless-shell'
   if (!binary) throw Error('browser')
   const sources = local
-    ? JSON.parse(read(path.join(config, 'browser.json'))).origins
+    ? () => {
+        const settings = JSON.parse(read(path.join(config, 'browser.json')))
+        if (!settings.enabled || settings.mode !== 'local') throw Error('offline')
+        return settings.origins
+      }
     : (process.env.PEREPLET_BROWSER_ORIGINS || '').split(' ').filter(Boolean)
   const key = read(local ? path.join(config, 'keys/browser.key') : '/config/browser.key')
   const base = local ? 'http://127.0.0.1:8765' : 'http://app:8765'
@@ -151,6 +196,7 @@ async function main() {
       signal: stop.signal,
       ready() {
         if (!local) fs.writeFileSync('/tmp/worker.ready', 'ready')
+        if (process.connected) process.send('ready')
         console.log(
           local
             ? 'Pereplet · локальный браузер подключён. Для отключения нажмите Ctrl+C.'
@@ -173,6 +219,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       busy: 'К Pereplet уже подключён браузер.',
       offline: 'Запустите Pereplet в нужном режиме браузера.',
     }
+    if (process.connected) process.send(Object.hasOwn(friendly, err.message) ? err.message : 'failed')
     console.error(friendly[err.message] || 'Модуль браузера остановлен. Проверьте соединение и настройки.')
     process.exitCode = 1
   })

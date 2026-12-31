@@ -195,6 +195,10 @@ def test_runner_roles_and_origin(tmp_path):
                 == 401
             )
         auth = {"Authorization": "Bearer example"}
+        connect = {**auth, **request, "Pereplet-Connect": "1"}
+        assert http.get("/runner/next", headers=connect).status_code == 204
+        assert http.get("/runner/next", headers={**connect, "Pereplet-Worker": "b" * 32}).status_code == 409
+        assert http.post("/runner/leave", headers=connect, content=b"").status_code == 204
         assert http.get("/api/projects", headers=auth).status_code == 401
         assert http.get("/mcp", headers=auth).status_code == 401
         assert (

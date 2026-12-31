@@ -139,7 +139,13 @@ def test_private_mount_list_and_profile_switch(settings):
         assert len(names) == 3
         sessions.append([p.read_bytes() for p in names])
         assert all(key.strip() not in (state / "mounts.json").read_bytes() for key in sessions[-1])
-        assert not config["services"]["app"]["environment"]["PEREPLET_BROWSER"]
+        assert config["services"]["app"]["environment"]["PEREPLET_BROWSER"] == "local"
+        assert (state / "profile").read_text().strip() == "local"
+        assert json.loads((state / "browser.json").read_bytes()) == {
+            "enabled": True,
+            "mode": "local",
+            "origins": [],
+        }
     assert sessions[0] == sessions[1] and len(set(sessions[0])) == 3
     assert (out / "extension/manifest.json").read_text() == "{}"
     second = "/mnt/Art/Дизайн и код"
@@ -167,9 +173,27 @@ def test_private_mount_list_and_profile_switch(settings):
     )
     run(remove=extra, browser="off")
     assert (state / "profile").read_text().strip() == "base"
+    assert not run()["services"]["app"]["environment"]["PEREPLET_BROWSER"]
     assert list(registry(state)) == ["main"]
     with pytest.raises(Problem):
         run(remove="main")
+
+
+def test_migrate_only_the_old_browser_default(settings):
+    run, state, _ = settings
+    config = state / "browser.json"
+    config.write_text('{"origins":[],"enabled":false}')
+    assert run()["services"]["app"]["environment"]["PEREPLET_BROWSER"] == "local"
+    assert json.loads(config.read_text())["origins"] == []
+    for saved, mode in [
+        ({"enabled": False, "mode": "container", "origins": []}, ""),
+        ({"enabled": False, "origins": ["https://example.org"]}, ""),
+        ({"enabled": True, "origins": []}, "container"),
+        ({"enabled": True, "mode": "local", "origins": ["https://example.org"]}, "local"),
+    ]:
+        config.write_text(json.dumps(saved))
+        assert run()["services"]["app"]["environment"]["PEREPLET_BROWSER"] == mode
+        assert json.loads(config.read_text()) == saved
 
 
 def test_windows_case_and_spaces(settings):
@@ -183,6 +207,7 @@ def test_windows_case_and_spaces(settings):
         main=r"C:\Users\Аня\Pereplet Projects",
     )
     cfg = run(**opts, add=r"D:\Мои работы")
+    assert cfg["services"]["app"]["environment"]["PEREPLET_BROWSER"] == "local"
     assert cfg["services"]["app"]["volumes"][-1]["source"] == r"D:\Мои работы"
     saved = registry(state)
     for conflict in [
@@ -335,6 +360,69 @@ def test_profile_cancel_and_failure_do_not_leave_temporary_secrets(tmp_path, ans
     assert not list((tmp_path / "state/staging").glob("*"))
     if answer == "n":
         assert not (tmp_path / "state").exists() and not (tmp_path / ".agents").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Bash launcher")
+@pytest.mark.parametrize(
+    ("args", "profile", "fail", "launch", "ok"),
+    [
+        ([], "local", "", True, True),
+        (["start"], "local", "", True, True),
+        (["start"], "base", "", False, True),
+        (["browser", "off"], "base", "", False, True),
+        (["browser", "on"], "browser", "", False, True),
+        (["browser", "local"], "local", "", True, True),
+        (["start"], "local", "build", False, True),
+        (["start"], "local", "node", True, True),
+        (["browser", "local"], "local", "node", True, False),
+        (["library", "add", "/tmp/export"], "local", "", False, True),
+    ],
+)
+def test_launcher_starts_local_worker_after_server(tmp_path, args, profile, fail, launch, ok):
+    import shutil
+
+    app = tmp_path / "Приложение с пробелами"
+    app.mkdir()
+    shutil.copy2(ROOT / "start.sh", app / "start.sh")
+    docker = tmp_path / "docker"
+    docker.write_text("""#!/bin/bash
+echo "docker $*" >> "$HOME/calls"
+case "$*" in
+  run*) echo "$PROFILE" > "$HOME/config/profile" ;;
+  "build --target native-worker"*) [[ "$FAIL" != build ]] || exit 7 ;;
+esac
+""")
+    node = tmp_path / "node"
+    node.write_text("""#!/bin/bash
+[[ "$1" != -e ]] || exit 0
+echo "node $*" >> "$HOME/calls"
+[[ "$#" = 3 && "$2" = --start-local && "$3" = "$HOME/config" && "$FAIL" != node ]]
+""")
+    for binary in (docker, node):
+        binary.chmod(0o755)
+    if args[:2] == ["library", "add"]:
+        args = [*args[:2], str(tmp_path / "extra")]
+    result = subprocess.run(
+        [str(app / "start.sh"), *args],
+        cwd=tmp_path,
+        env=dict(
+            HOME=str(tmp_path),
+            PEREPLET_CONFIG=str(tmp_path / "config"),
+            PATH=str(tmp_path) + os.pathsep + os.environ["PATH"],
+            PROFILE=profile,
+            FAIL=fail,
+        ),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=10,
+    )
+    assert (result.returncode == 0) == ok, result.stderr
+    calls = (tmp_path / "calls").read_text()
+    assert ("node " in calls) == launch
+    if launch:
+        assert calls.index(" up -d ") < calls.index("--target native-worker") < calls.index("--start-local")
+    if fail and ok:
+        assert "запущен без проверки" in result.stderr.decode()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Bash launcher")

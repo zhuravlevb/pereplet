@@ -206,8 +206,7 @@ if ([IO.File]::Exists("$root\prebuilt\extension\manifest.json") -and [IO.Directo
 } else {
     Invoke-PerepletDocker @build --target app -t $image .
 }
-$useLocal = $action -eq 'browser' -and $sub -eq 'local'
-if ($useLocal) {
+function Start-LocalBrowser {
     $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
     $platform = 'installed'
     if ($node) {
@@ -222,6 +221,8 @@ if ($useLocal) {
     $runner = Get-FolderPath "$root\dist\worker-$platform"
     Invoke-PerepletDocker @build --target native-worker --build-arg "HOST_NODE=$platform" --output "type=local,dest=$runner" .
     if (-not $node) { $nodeBin = "$runner\runtime\bin\node.exe" }
+    & $nodeBin "$runner\worker.mjs" --start-local $config
+    if ($LASTEXITCODE -ne 0) { throw 'Не удалось подключить локальный браузер.' }
 }
 $runAs = '1000:1000'
 $isolated = @('run','--rm','--network','none','--user',$runAs,'--cap-drop','ALL','--security-opt','no-new-privileges','--mount',"type=bind,source=$config,target=/state")
@@ -236,12 +237,12 @@ if ([IO.File]::ReadAllText("$config\profile").Trim() -eq 'browser') {
     Invoke-PerepletDocker @compose up -d --no-build --wait --wait-timeout 120 app
 }
 Write-Host "`nPereplet · http://127.0.0.1:8765`nРасширение   $root\dist\extension\manifest.json`nКлюч         $config\keys\extension.key`nMCP          http://127.0.0.1:8765/mcp"
-if ($useLocal) {
-    & $nodeBin "$runner\worker.mjs" --local $config
-    exit $LASTEXITCODE
-}
-if ([IO.File]::ReadAllText("$config\profile").Trim() -eq 'local') {
-    Write-Host 'Для проверки в Chrome, Chromium или Edge оставьте открытым терминал с командой .\start.bat browser local'
+if ($action -in @('start','browser') -and [IO.File]::ReadAllText("$config\profile").Trim() -eq 'local') {
+    try { Start-LocalBrowser }
+    catch {
+        if ($action -eq 'browser') { throw }
+        Write-Warning 'Pereplet запущен без проверки превью. Повторите .\start.bat browser local или выберите browser off.'
+    }
 }
 if ($action -eq 'agents' -or ($args.Count -eq 0 -and -not [Console]::IsInputRedirected)) {
     $codex = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { "$userDir\.codex" }

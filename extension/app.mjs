@@ -156,8 +156,8 @@ function browserSettings(start) {
       !active
         ? html`
       <p>${t(
-        'Для проверки превью Pereplet откроет ваш Chrome или Edge с временным профилем. Оставьте терминал открытым.',
-        'Pereplet checks previews in your installed Chrome or Edge with a temporary profile. Keep the terminal open.',
+        'По умолчанию Pereplet проверяет превью в установленном Chrome, Edge или Chromium с временным профилем. Этой командой можно подключить браузер заново.',
+        'By default, Pereplet checks previews in an installed Chrome, Edge or Chromium with a temporary profile. Use this command to reconnect.',
       )}</p>
       ${command(start + ' browser local')}
       <details class="browser-alternative">
@@ -168,10 +168,17 @@ function browserSettings(start) {
         )}</p>
         ${command(start + ' browser on')}
       </details>`
-        : html`<p>${t(
-            'Агент может проверить превью. Для снимков сайта укажите его адрес в команде запуска.',
-            'Your agent can check previews. To capture a site, include its address in the startup command.',
-          )}</p>`
+        : html`<p>${
+            mode === 'local'
+              ? t(
+                  'Для проверки превью Pereplet использует временный профиль в фоновом режиме. Ваши вкладки и пароли остаются в основном профиле.',
+                  'Preview checks run in the background with a temporary profile. Your tabs and passwords stay in your regular profile.',
+                )
+              : t(
+                  'Агент может проверить превью. Для снимков сайта укажите его адрес в команде запуска.',
+                  'Your agent can check previews. To capture a site, include its address in the startup command.',
+                )
+          }</p>`
     }
     ${
       mode

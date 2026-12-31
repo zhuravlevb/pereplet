@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { approvedURL, isPublic, restrict } from '../browser/net.mjs'
-import { installedBrowser } from '../browser/worker.mjs'
+import { installedBrowser, serve } from '../browser/worker.mjs'
 
 test('only explicit HTTP origins and named sites are eligible', () => {
   for (const address of [
@@ -127,4 +127,52 @@ test('explicit installed browser must be a real, absolute path', (t) => {
   assert.equal(installedBrowser({ PEREPLET_CHROMIUM: exe }, 'darwin'), exe)
   assert.equal(installedBrowser({ PEREPLET_CHROMIUM: 'relative' }), undefined)
   assert.equal(installedBrowser({ PEREPLET_CHROMIUM: dir }), undefined)
+})
+
+test('local registration waits for confirmation and rechecks permitted sites on every task', async (t) => {
+  const site = 'https://example.org'
+  const controller = new AbortController()
+  const polls = [],
+    problems = []
+  let allowed = [],
+    activated = 0,
+    contexts = 0,
+    tasks = 0
+  const mock = createServer((req, res) => {
+    if (req.url === '/runner/next') {
+      polls.push(req.headers['pereplet-connect'])
+      if (polls.length === 1) return res.writeHead(204).end()
+      return res.end(JSON.stringify({ id: 'c'.repeat(32), kind: 'capture', url: site, width: 960 }))
+    }
+    if (req.url === '/runner/result') {
+      tasks++
+      allowed = tasks === 1 ? [site] : []
+      if (tasks === 3) controller.abort()
+    }
+    res.writeHead(204).end()
+  })
+  await new Promise((resolve) => mock.listen(0, '127.0.0.1', resolve))
+  t.after(() => mock.close())
+  const browser = {
+    isConnected: () => true,
+    newContext() {
+      contexts++
+      throw Error('test context')
+    },
+  }
+  await serve(browser, {
+    base: 'http://127.0.0.1:' + mock.address().port,
+    key: 'fixture',
+    local: true,
+    origins: () => allowed,
+    ready() {
+      activated++
+    },
+    diagnose: (e) => problems.push(e.message),
+    signal: controller.signal,
+  })
+  assert.equal(activated, 1)
+  assert.deepEqual(polls, ['1', undefined, undefined, undefined])
+  assert.equal(contexts, 1)
+  assert.deepEqual(problems, ['Origin unavailable', 'test context', 'Origin unavailable'])
 })

@@ -58,10 +58,10 @@ valid_library() {
 valid_library "$main"
 default_start=0
 if [[ $# -eq 0 ]]; then default_start=1; fi
-local_browser=0
+action=${1:-start}
 agent_action=""
 agent_client=auto
-case "${1:-start}" in
+case "$action" in
   start) ;;
   library)
     case "${2:-}" in
@@ -77,7 +77,6 @@ case "${1:-start}" in
     esac ;;
   browser)
     [[ "${2:-}" = on || "${2:-}" = local || "${2:-}" = off ]] || fail "browser local | on [https://site] | off"
-    if [[ "$2" = local ]]; then local_browser=1; fi
     args+=(--browser "$2"); shift 2
     for origin in "$@"; do args+=(--origin "$origin"); done ;;
   agents)
@@ -142,7 +141,8 @@ if [[ -f prebuilt/extension/manifest.json && -d images ]]; then
 else
   "${build[@]}" --target app -t "$image" .
 fi
-if [[ "$local_browser" = 1 ]]; then
+start_local_browser() {
+  local private_node runner node_bin
   private_node=installed
   if ! command -v node >/dev/null || ! node -e 'process.exit(+process.versions.node.split(".")[0]>=22?0:1)'; then
     case "$(uname -s)-$(uname -m)" in
@@ -150,16 +150,17 @@ if [[ "$local_browser" = 1 ]]; then
       Darwin-x86_64) private_node=darwin-x64 ;;
       Linux-x86_64) private_node=linux-x64 ;;
       Linux-aarch64|Linux-arm64) private_node=linux-arm64 ;;
-      *) fail "Для этой платформы используйте browser on." ;;
+      *) echo "Для этой платформы используйте browser on." >&2; return 1 ;;
     esac
     echo "Для модуля нужен Node.js 22 или новее. Pereplet загрузит свою копию в dist."
   fi
   runner="$root/dist/worker-$private_node"
   [[ ! -L "$runner" && "$runner" != *,* ]] || fail "Проверьте папку dist."
-  "${build[@]}" --target native-worker --build-arg "HOST_NODE=$private_node" --output "type=local,dest=$runner" .
+  "${build[@]}" --target native-worker --build-arg "HOST_NODE=$private_node" --output "type=local,dest=$runner" . || return 1
   node_bin=node
   if [[ "$private_node" != installed ]]; then node_bin="$runner/runtime/bin/node"; fi
-fi
+  "$node_bin" "$runner/worker.mjs" --start-local "$config"
+}
 # Bind-mount IDs can differ under a rootless engine. Use the actual folder owner.
 case "$(docker info --format '{{.SecurityOptions}}')" in
   *rootless*) run_as=$(docker run --rm --network none --cap-drop ALL --mount "type=bind,source=$config,target=/state,readonly" pereplet-local:0.1.1 stat -c '%u:%g' /state) ;;
@@ -180,11 +181,13 @@ fi
 printf '\nPereplet · http://127.0.0.1:8765\n%s\n%s\n%s\n' \
   "Расширение   $root/dist/extension/manifest.json" "Ключ         $config/keys/extension.key" \
   "MCP          http://127.0.0.1:8765/mcp"
-if [[ "$local_browser" = 1 ]]; then
-  exec "$node_bin" "$runner/worker.mjs" --local "$config"
-fi
-if [[ "$(cat "$config/profile")" = local ]]; then
-  echo "Для проверки в Chrome, Chromium или Edge оставьте открытым терминал с командой ./start.sh browser local"
+# The core stays usable if dependencies cannot be built offline or the host
+# has no supported browser. A direct browser command still reports failure.
+if [[ "$(cat "$config/profile")" = local && ( "$action" = start || "$action" = browser ) ]]; then
+  if ! start_local_browser; then
+    [[ "$action" != browser ]] || fail "Не удалось подключить локальный браузер."
+    echo "Pereplet запущен без проверки превью. Повторите ./start.sh browser local или выберите browser off." >&2
+  fi
 fi
 if [[ -n "$agent_action" || ( -t 0 && "$default_start" = 1 ) ]]; then
   source "$root/scripts/agents.sh"

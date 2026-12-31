@@ -82,9 +82,13 @@ def configure(args, state: Path, output: Path):
         print(f"  {lid}    {host}" + ("" if online else "    (диск недоступен)"))
         metadata.append(dict(id=lid, host=host, root=root))
     browser_path = state / "browser.json"
-    browser = (
-        json.loads(browser_path.read_text()) if browser_path.exists() else {"enabled": False, "origins": []}
-    )
+    # Earlier releases wrote exactly this placeholder on first run. An
+    # explicit "browser off" also recorded a mode, so it remains off.
+    legacy_default = {"enabled": False, "origins": []}
+    browser = json.loads(browser_path.read_text()) if browser_path.exists() else legacy_default
+    require(isinstance(browser, dict), "Проверьте настройки браузера")
+    if browser == legacy_default:
+        browser = {"enabled": True, "mode": "local", "origins": []}
     if args.browser:
         browser["enabled"] = args.browser != "off"
         browser["mode"] = "local" if args.browser == "local" else "container"
