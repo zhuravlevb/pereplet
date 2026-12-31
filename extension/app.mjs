@@ -31,7 +31,16 @@ import {
   changePage,
   closeComparison,
 } from './project.mjs'
-import { activityView, transferView, prepareTransfer, pull, journal } from './transfer-view.mjs'
+import {
+  activityView,
+  transferView,
+  prepareTransfer,
+  pull,
+  journal,
+  previousButton,
+  previousStep,
+  bindingChanged,
+} from './transfer-view.mjs'
 
 const root = document.getElementById('app')
 const theme = matchMedia('(prefers-color-scheme: dark)')
@@ -260,38 +269,37 @@ function settingsView() {
     </div>
   </main>`
 }
+const isTransfer = () => s.view === 'move' || (s.view === 'project' && s.page === 'transfer')
 function header() {
   const isDark = document.documentElement.dataset.theme === 'dark'
-  const inSettings = s.view === 'settings'
-  const inProject = s.view === 'project'
-  const inTransfer = inProject && s.page === 'transfer'
+  const transfer = isTransfer()
+  const project = s.view === 'project' && !transfer
+  const toSettings = s.view !== 'settings' && s.view !== 'loading'
+  const showJournal =
+    s.ready &&
+    (s.view === 'library' ||
+      (transfer && !['run', 'resume'].includes(s.transfer.step) && s.transfer.origin !== 'journal'))
+  let lead
+  if (transfer) lead = previousButton()
+  else if (project) lead = projectLabel()
+  else if (s.view === 'settings')
+    lead = back(settingsOrigin.view === 'library' && s.ready ? l('library') : l('back'), closeSettings)
+  else if (s.view === 'journal') lead = back(l('library'), home)
+  else
+    lead = html`<button class="brand" type="button" @click=${home}>
+    <img src="./icon48.png" width="28" height="28" alt="">Pereplet</button>`
   return html`<header class="topbar"><div class="container row">
+    ${lead}
     ${
-      inSettings
-        ? back(settingsOrigin.view === 'library' && s.ready ? l('library') : l('back'), closeSettings)
-        : inTransfer
-          ? btn('arrow-left', l('preview'), () => act(() => changePage('preview')), 'quiet back', s.running)
-          : inProject
-            ? projectLabel()
-            : html`<button class="brand" type="button" @click=${home} ?disabled=${s.running}>
-      <img src="./icon48.png" width="28" height="28" alt="">Pereplet</button>`
-    }
-    <nav class="row">
-      ${
-        inProject && !inTransfer
-          ? projectAction()
-          : s.ready && !inSettings && s.view !== 'journal'
-            ? btn('history', l('journal'), journal, 'journal-link quiet', s.running)
-            : nothing
-      }
-      ${
-        !inSettings
-          ? html`
+      toSettings
+        ? html`<nav class="row">
+      ${project ? projectAction() : nothing}
+      ${showJournal ? btn('history', l('journal'), journal, 'journal-link quiet') : nothing}
       ${ib(isDark ? 'sun' : 'moon', isDark ? l('light') : l('dark'), () => preference('theme', isDark ? 'light' : 'dark'), 'quiet')}
-      ${ib('settings', l('settings'), settings, 'quiet settings-link', s.running)}`
-          : nothing
-      }
-    </nav>
+      ${transfer ? nothing : ib('settings', l('settings'), settings, 'quiet settings-link')}
+    </nav>`
+        : nothing
+    }
   </div></header>`
 }
 function draw() {
@@ -348,8 +356,9 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (document.querySelector('[popover]:popover-open')) return
     if (s.view === 'settings') return closeSettings()
-    if (s.view === 'project' && s.page !== 'preview') {
-      if (s.page === 'versions' && s.compare) return closeComparison()
+    if (isTransfer()) return previousStep()
+    if (s.view === 'project' && s.page === 'versions') {
+      if (s.compare) return closeComparison()
       return act(() => changePage('preview'))
     }
     if (s.view !== 'library' || s.trash) home()
@@ -363,12 +372,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && changes.binding) {
     s.binding = changes.binding.newValue || null
     if (s.running) return
-    if (s.transfer?.mode === 'hse' && !['run', 'resume'].includes(s.transfer.step)) {
-      s.transfer.step = 'select'
-      s.transfer.selected = s.binding?.id
-      s.transfer.plan = null
-      s.transfer.error = ''
-    }
+    if (isTransfer()) bindingChanged()
     draw()
   }
 })

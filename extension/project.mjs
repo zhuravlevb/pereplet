@@ -519,7 +519,7 @@ export function projectView() {
   const doc = s.doc
   const hasBlocks = !!doc.blocks.length
   const showOutline = hasBlocks && s.outline
-  if (s.page === 'transfer') return html`<main class="container move">${nav.transferView()}</main>`
+  if (s.page === 'transfer') return nav.transferView()
   return html`<main class="project container">
     ${
       doc.changed.length

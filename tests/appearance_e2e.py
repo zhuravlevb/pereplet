@@ -172,6 +172,7 @@ def scenario(page, service, settings):
         assert service.get(*project)["meta"]["background"] == "#153428"
         assert len(service.versions(*project)) == 2
         btn("Перенести").click()
+        page.get_by_text("Параметры переноса", exact=False).first.click()
         expect(page.locator(".manual-appearance")).to_contain_text("#153428")
         expect(page.locator(".manual-appearance .swatch rect")).to_have_css("fill", "rgb(21, 52, 40)")
         btn("Скопировать цвет").click()

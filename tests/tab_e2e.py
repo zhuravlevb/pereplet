@@ -128,7 +128,7 @@ def scenario(tab, service, settings):
         # No browser sign-in, site requests or real profiles. Retry from the
         # same panel and verify each denial comes before the first upload.
         def blocked(reason):
-            btn("Перенести в HSE Design").click()
+            btn("Проверить черновик").click()
             page.get_by_text(reason, exact=False).first.wait_for()
             assert btn("Перенести в черновик HSE Design").count() == 0
             assert editor()["log"] == [] and tab.evaluate("window.checkUploads()") == {}
@@ -150,8 +150,9 @@ def scenario(tab, service, settings):
         tab.evaluate("checkEditor().context.profileId = 'mock-artist'")
         tab.evaluate("checkEditor().project.teams = [{moderationType: 3}]")
         print("Checked draft diagnostics, retry, missing storage ID and regular team editor", flush=True)
-        btn("Перенести в HSE Design").click()
+        btn("Проверить черновик").click()
         expect(btn("Перенести в черновик HSE Design")).to_be_enabled()
+        page.locator(".review-details details > summary").first.click()
         expect(page.locator(".op-list .swatch rect")).to_have_css("fill", "rgb(21, 52, 40)")
         assert editor()["log"] == []
         shot("53-draft-review")
