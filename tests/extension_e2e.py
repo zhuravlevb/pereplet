@@ -233,6 +233,8 @@ def lifecycle(page, service, btn, shot):
         assert {"project.json", "blocks.json"} <= set(new.namelist())
     btn("Библиотека").click()
     btn("Импорт").click()
+    expect(modal.get_by_role("button", name="Импорт", exact=True)).to_be_disabled()
+    expect(modal.get_by_role("combobox")).to_have_count(0)
     with page.expect_file_chooser() as picker:
         btn("ZIP презентации").click()
     picker.value.set_files(
@@ -421,6 +423,7 @@ def test_ui(page, service, settings):
         btn("Настройки").click()
         btn("English").click()
         shot("05-settings-en")
+        page.get_by_text("Agents and browser", exact=True).click()
         page.get_by_text("Separate browser in Docker").click()
         expect(page.get_by_text("./start.sh browser local", exact=True)).to_be_visible()
         expect(page.get_by_text("./start.sh browser on", exact=True)).to_be_visible()
@@ -441,8 +444,7 @@ def test_ui(page, service, settings):
         btn("Settings").click()
         btn("Русский").click()
         shot("21-settings-wide")
-        btn("Библиотека").click()
-        page.locator(".card-body").filter(has_text="книжной ярмарки").first.click()
+        btn("Назад").click()
         page.locator("pereplet-preview section").first.wait_for()
         page.evaluate("document.fonts.ready")
         cdp.send("DOM.getDocument", {"depth": -1, "pierce": True})

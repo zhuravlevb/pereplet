@@ -145,7 +145,7 @@ export function dialog(title, content, submit, accept, config = {}) {
       ${
         submit
           ? html`<div class="row modal-bottom">${btn(null, l('cancel'), close, 'quiet')}
-        <button type="submit" class=${config.danger ? 'danger' : 'primary'}>${submit}</button></div>`
+        <button type="submit" class=${config.danger ? 'danger' : 'primary'} ?disabled=${config.disabled?.()}>${submit}</button></div>`
           : nothing
       }
     </form>`,

@@ -143,14 +143,12 @@ option {color:var(--ink);background:var(--surface)}
 .topbar nav {gap:4px}
 .brand {font-size:26px;font-weight:500;letter-spacing:-.068em;padding-inline:0;line-height:1}
 .brand:hover:not(:disabled) {background:transparent}
-.divider {height:22px;width:1px;background:var(--line);margin:0 8px}
-.connected,.journal-link {font-size:14px}
-.connected {font-weight:400;color:var(--sub);margin-right:12px}
-.connected svg {width:16px;height:16px;color:var(--green)}
-.hero {padding-top:48px;padding-bottom:48px;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap}
-.hero h1 {display:flex;align-items:flex-start;gap:12px;line-height:1.06}
-.hero sup {font-size:.32em;line-height:1.5;letter-spacing:-.04em;color:var(--sub);font-weight:400}
-.hero-actions {padding-bottom:4px;--button:40px;font-size:15px}
+.brand img {border-radius:7px}
+.journal-link {font-size:14px}
+.topbar .back {margin-left:-8px}
+.hero {padding-top:40px;padding-bottom:32px;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+.hero h1 {font-size:clamp(42px,4.2vw,64px)}
+.hero-actions {--button:40px;font-size:15px}
 .hero-actions button {padding-inline:20px}
 .library,.preferences,.journal,.project,.move {padding-bottom:64px}
 .tools {justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px}
@@ -159,12 +157,14 @@ option {color:var(--ink);background:var(--surface)}
 .tools .picker {background:transparent}
 .tools .picker:hover {background:var(--hover)}
 .tools .picker select {padding-inline-start:12px}
-.tools .icon:not(.selected) {color:var(--sub)}
 .search {display:flex;align-items:center;position:relative;color:var(--sub);width:clamp(220px,19vw,340px)}
 .search:focus-within {color:var(--ink)}
 .search svg {width:18px;position:absolute;left:12px;pointer-events:none}
 .search input[type="search"] {background:var(--surface);color:var(--ink);padding:0 8px 0 40px}
-.tools .picker select,.viewbar .picker select {border:1px solid var(--stroke);border-radius:var(--control)}
+.tools .picker select {border:1px solid transparent}
+.tools .search input {border-color:var(--line)}
+.tools .picker,.tools .icon:not(.selected) {color:var(--sub)}
+.tools .picker:hover,.tools .icon:not(.selected):hover {color:var(--ink)}
 
 .site-note,.dirty-note {justify-content:space-between;padding:12px 16px;margin-bottom:16px;border:1px solid var(--line);border-radius:var(--radius)}
 .grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,clamp(255px,21vw,390px)),1fr));gap:var(--gap);align-items:stretch}
@@ -209,23 +209,27 @@ option {color:var(--ink);background:var(--surface)}
 .menu:popover-open {display:grid}
 .menu button {justify-content:flex-start;font-size:14px;font-weight:400;padding-inline:12px}
 .menu button:focus-visible {outline-offset:-2px}
-.welcome {padding-block:clamp(52px,12vh,192px);display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);
-          align-items:center;gap:9%;max-width:1490px}
-.welcome h1 {max-width:14ch;line-height:1.01}
-.welcome p {max-width:48ch;color:var(--sub);margin:24px 0 32px;font-size:clamp(17px,1.3vw,22px);line-height:1.32}
-.welcome .wrap {margin-top:12px;margin-left:-8px;font-size:14px;gap:0}
-.welcome-demo {display:flex;align-items:flex-start;justify-content:space-between;padding:var(--pad);border-radius:var(--radius);gap:24px;
-   background:var(--surface);text-align:left;flex-direction:column;font-weight:400}
-.welcome-demo img {width:100%;border-radius:5px}
-.welcome-demo .row {width:100%;justify-content:space-between}
-.demo-title {font-size:clamp(27px,2.4vw,48px);letter-spacing:-.053em;line-height:1.04}
+.welcome {max-width:calc(570px + 2 * var(--gutter));padding-block:clamp(48px,12vh,146px) 48px}
+.welcome h1 {font-size:clamp(38px,4.5vw,54px);max-width:15ch;line-height:1.04}
+.welcome p {color:var(--sub);margin:18px 0 28px;line-height:1.48;text-wrap:pretty}
+.welcome .wrap {margin-top:8px;gap:0}
+.welcome .quiet {margin-left:-8px;font-size:14px;color:var(--sub);--icon:17px}
+.welcome .wrap .quiet+.quiet {margin-left:4px}
+.offline-options {margin-top:32px;border-top:1px solid var(--line);padding-top:24px}
+.offline-options h2 {font-size:20px;letter-spacing:-.04em}
+.welcome-demo {display:flex;justify-content:flex-start;gap:16px;text-align:left;background:var(--surface);
+      border-radius:var(--radius);width:100%;margin-block:16px 6px;padding:12px 16px 12px 12px}
+.welcome-demo img {width:clamp(64px,18vw,104px);border-radius:4px}
+.welcome-demo small {margin-bottom:5px;font-weight:400}
+.welcome-demo svg {margin-left:auto;color:var(--sub)}
+.import-choice {justify-content:space-between;flex-wrap:wrap;overflow-wrap:anywhere}
+.import-choice .quiet {font-size:14px}
 .key-form {display:flex;gap:var(--unit);align-items:flex-end}
 .key-label {display:block;font-size:14px;margin-bottom:8px}
 .key-form label {min-width:0;flex:auto}
-.key-form button {min-height:42px;flex-shrink:0}
+.key-form button {min-height:42px;flex-shrink:0;white-space:nowrap}
 .key-form input[type=password] {background:var(--surface)}
-.key-form button {white-space:nowrap}
-.welcome .key-form {max-width:540px}
+.welcome .key-form :is(button,input) {min-height:48px}
 .notice {display:flex;align-items:flex-start;gap:12px;background:var(--subtle);padding:16px 16px;font-size:14px;
    line-height:1.45;border-radius:var(--control);overflow-wrap:anywhere;letter-spacing:-.019em}
 .notice.warn {background:var(--tint);color:var(--danger)}
@@ -375,9 +379,17 @@ button.transfer-now {min-height:52px;font-weight:500;font-size:17px;gap:12px;pad
 .flag {background:var(--accent);color:var(--on-accent);padding:4px 8px;border-radius:5px}
 summary {cursor:pointer}
 .surface-pane {padding:var(--pad);gap:20px;align-items:stretch}
-.settings-grid,.activity-grid,.transfer-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);align-items:start}
-.settings-grid {align-items:stretch}
-.settings-grid h2 {margin-bottom:12px}
+.activity-grid,.transfer-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);align-items:start}
+.preferences {max-width:calc(720px + 2 * var(--gutter))}
+.preferences h1 {font-size:clamp(38px,4vw,48px)}
+.settings-grid {padding-inline:var(--pad);background:var(--surface);border-radius:var(--radius)}
+.settings-grid .notes {display:flex;flex-direction:column;padding-block:var(--pad)}
+.config-group {border-top:1px solid var(--line)}
+.config-group>summary {display:flex;align-items:center;gap:12px;padding-block:22px;font-weight:500}
+.config-group>summary small {font-weight:400}
+.config-group>summary svg {margin-left:auto;color:var(--sub)}
+.config-group[open]>summary svg {transform:rotate(180deg)}
+.config-group .notes {padding-top:0}
 .config-row {justify-content:space-between;gap:12px;flex-wrap:wrap;overflow-wrap:anywhere}
 .config-row .row>span {overflow-wrap:anywhere;min-width:0}
 .config-row .row:last-child {color:var(--sub);font-size:14px}
@@ -448,17 +460,15 @@ progress.full::-webkit-progress-value {border-radius:9px}
 }
 @media(max-width:810px) {
   :root {--gutter:20px;--gap:8px;--bar:64px;--button:40px}
-  .connected {display:none}
   .brand {font-size:23px}
   h1 {font-size:48px}
   h2 {font-size:28px}
-  .welcome {grid-template-columns:100%;gap:36px;padding-top:48px}
-  .welcome-demo {max-width:420px;gap:16px}
+  .welcome {padding-top:48px}
   .hero {padding-block:36px}
   .hero-actions {--button:40px}
   .hero-actions button {padding-inline:12px}
   .grid {grid-template-columns:repeat(2,minmax(0,1fr))}
-  .settings-grid,.activity-grid,.transfer-grid,.workspace.has-outline {grid-template-columns:minmax(0,1fr)}
+  .activity-grid,.transfer-grid,.workspace.has-outline {grid-template-columns:minmax(0,1fr)}
   .workspace .outline {position:static;max-height:360px}
   .workspace .outline.structure {max-height:75dvh}
   .workspace:not(.history) .outline {order:0}
@@ -477,11 +487,11 @@ progress.full::-webkit-progress-value {border-radius:9px}
   input:not([type=file]),textarea,select {font-size:16px}
   h1 {font-size:42px}
   .topbar nav {gap:0}
-  .topbar .divider {margin:0 4px}
+  .brand img {width:24px;height:24px}
+  .welcome-demo {font-size:14px;gap:12px}
   .topbar .icon {--button:36px}
   .topbar .journal-link {padding-inline:4px}
   .hero {padding-top:32px;padding-bottom:24px;align-items:center}
-  .hero h1 {gap:8px}
   .hero-actions {width:100%;padding-bottom:0}
   .hero-actions button {flex-grow:1;padding-inline:8px}
   .tools {display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin-bottom:8px}
@@ -491,6 +501,7 @@ progress.full::-webkit-progress-value {border-radius:9px}
   .tools .row:first-child .picker {max-width:40%}
   .tools .picker select {padding-inline-start:4px}
   .search {width:62%;font-size:13px}
+  .search:only-child {width:100%}
   .card {padding:12px;min-height:max(175px,100cqw)}
   .card .fine {font-size:12px;gap:4px}
   .card .status-symbol svg {width:14px;height:14px}

@@ -48,7 +48,7 @@ export async function openProject(ref, scrollTo = 0) {
     zoom: 0,
     phone: false,
     transfer: null,
-    outline: innerWidth >= 810,
+    outline: innerWidth > 810,
   })
   nav.render()
   if (scrollTo) requestAnimationFrame(() => reveal(scrollTo))
@@ -93,7 +93,7 @@ function reveal(i) {
   s.selected = i
   nav.render()
   document.querySelector('.sheet pereplet-preview')?.reveal(i)
-  if (innerWidth < 810) {
+  if (innerWidth <= 810) {
     s.outline = false
     nav.render()
   }

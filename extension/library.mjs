@@ -244,9 +244,7 @@ export function importDialog() {
     files = [],
     mode = 'archive',
     history = 'auto'
-  dialog(
-    t('Импорт в библиотеку', 'Import to library'),
-    (draw) => html`
+  const pickSource = (draw) => html`
     <div class="stack">
       ${[
         ['archive', 'file-archive', t('ZIP презентации', 'Presentation ZIP')],
@@ -267,15 +265,35 @@ export function importDialog() {
               key !== 'archive',
               (result) => {
                 mode = key
+                history = 'auto'
                 files = result
                 draw()
               },
             ),
-          files.length && mode === key ? 'selected' : 'flat',
+          'flat',
         ),
       )}
     </div>
-    ${files.length ? html`<small>${files[0].webkitRelativePath?.split('/')[0] || files[0].name} · ${bytes(files.reduce((a, f) => a + f.size, 0))}</small>` : nothing}
+  `
+  dialog(
+    t('Импорт в библиотеку', 'Import to library'),
+    (draw) =>
+      !files.length
+        ? pickSource(draw)
+        : html`
+    <div class="row import-choice">
+      <div><strong>${files[0].webkitRelativePath?.split('/')[0] || files[0].name}</strong>
+      <small>${bytes(files.reduce((a, f) => a + f.size, 0))}</small></div>
+      ${btn(
+        'replace',
+        t('Выбрать другой', 'Change source'),
+        () => {
+          files = []
+          draw()
+        },
+        'quiet',
+      )}
+    </div>
     ${
       mode === 'folder' && history === 'auto'
         ? notice(
@@ -332,12 +350,14 @@ export function importDialog() {
           : t('Создана первая версия', 'First version created'),
       )
     },
+    { disabled: () => !files.length },
   )
 }
 export function openOffline(load = false) {
   const open = (plan, images, cover) => {
     release(images)
     s.offline = true
+    s.outline = innerWidth > 810
     s.phone = false
     s.images = images
     s.view = 'project'
@@ -377,34 +397,36 @@ export function openOffline(load = false) {
   )
 }
 export function connectView() {
+  const failed = s.error && s.error !== 'noKey'
   return html`<main class="welcome container">
-      <section>
-        <h1>${t('Подключите библиотеку', 'Connect your library')}</h1>
-        <p>${t(
-          'Запустите Pereplet на компьютере. Терминал покажет путь к файлу extension.key.',
-          'Start Pereplet on your computer. The terminal will show the path to extension.key.',
-        )}</p>
-        <label class="key-label" for="connect-key">${t('Ключ расширения', 'Extension key')}</label>
-        <form class="key-form" @submit=${(e) => {
-          e.preventDefault()
-          nav.connect(e.target.elements.key.value)
-        }}>
-          <input id="connect-key" type="password" name="key" autocomplete="off" required
-            aria-invalid=${s.error === 'unauthorized'} aria-describedby="connection-error">
-          <button type="submit" class="primary">${t('Подключить', 'Connect')}</button>
-        </form>
-        <div id="connection-error" role="alert" class="warning">${s.error && s.error !== 'noKey' ? explain(s.error) : nothing}</div>
-        <div class="row wrap">
-          ${s.key ? btn('refresh-cw', t('Проверить ещё раз', 'Retry'), () => nav.home(), 'quiet') : nothing}
-          ${btn('settings-2', t('Как запустить', 'How to start'), nav.settings, 'quiet')}
-          ${btn('folder-open', t('Открыть файл .hse.json', 'Open .hse.json file'), () => openOffline(true), 'quiet')}
-        </div>
+      <h1>${t('Подключите библиотеку', 'Connect your library')}</h1>
+      <p>${t(
+        'Запустите Pereplet на компьютере. Терминал покажет путь к файлу extension.key. Скопируйте ключ из файла и вставьте его сюда.',
+        'Start Pereplet on your computer. The terminal shows the path to extension.key. Copy the key from that file and paste it here.',
+      )}</p>
+      <label class="key-label" for="connect-key">${t('Ключ расширения', 'Extension key')}</label>
+      <form class="key-form" @submit=${(e) => {
+        e.preventDefault()
+        nav.connect(e.target.elements.key.value)
+      }}>
+        <input id="connect-key" type="password" name="key" autocomplete="off" required
+          aria-invalid=${s.error === 'unauthorized'} aria-describedby="connection-error">
+        <button type="submit" class="primary">${t('Подключить', 'Connect')}</button>
+      </form>
+      <div id="connection-error" role="alert" class="warning">${failed ? explain(s.error) : nothing}</div>
+      <div class="row wrap">
+        ${s.key && failed ? btn('refresh-cw', t('Проверить ещё раз', 'Retry'), nav.home, 'quiet') : nothing}
+        ${btn('info', t('Как запустить Pereplet', 'How to start Pereplet'), nav.settings, 'quiet')}
+      </div>
+      <section class="offline-options">
+        <h2>${t('Просмотр без подключения', 'Offline preview')}</h2>
+        <button type="button" class="welcome-demo" @click=${() => openOffline()}>
+          <img src=${sample.pictures['field.png']} alt="">
+          <span><small>${t('Открыть пример', 'View sample')}</small>${sample.doc.title}</span>
+          ${icon('chevron-right')}
+        </button>
+        ${btn('folder-open', t('Открыть файл .hse.json', 'Open .hse.json file'), () => openOffline(true), 'quiet')}
       </section>
-      <button type="button" class="welcome-demo" @click=${() => openOffline()}>
-        <img src=${sample.pictures['field.png']} alt="">
-        <span class="demo-title">${sample.doc.title}</span>
-        <span class="row">${t('Открыть пример без сервера', 'Open offline sample')} ${icon('chevron-right')}</span>
-      </button>
     </main>`
 }
 function tile(item) {
@@ -466,7 +488,7 @@ export function libraryView() {
   const hasFolder = !!chooseLibrary()
   return html`<main class="container library">
     <div class="row hero">
-      <h1>${s.trash ? l('trash') : l('library')}<sup>${items.length}</sup></h1>
+      <h1>${s.trash ? l('trash') : l('library')}</h1>
       <div class="row hero-actions">
         ${
           s.trash
@@ -479,9 +501,9 @@ export function libraryView() {
     </div>
     ${offline.map((lib) => notice(t('Диск недоступен', 'Drive unavailable') + ' · ' + lib.path, 'warn'))}
     ${
-      s.binding
+      s.binding && !s.trash
         ? html`<div class="row site-note wrap">
-      <span class="row">${icon('link-2')} HSE Design <code>${s.binding.id.slice(-8)}</code></span>
+      <span class="row">${icon('link-2')} ${t('Выбран черновик HSE Design', 'HSE Design draft selected')} <code>${s.binding.id.slice(-8)}</code></span>
       ${btn('folder-down', l('pull'), () => nav.pull('hse'), 'surface', !hasFolder)}</div>`
         : nothing
     }
@@ -492,18 +514,22 @@ export function libraryView() {
               s.search = e.target.value
               nav.render()
             }}></label>
-        ${options(
-          [
-            ['', t('Все папки', 'All folders')],
-            ...s.caps.libraries.map((lib) => [lib.id, linkName(lib), !lib.available]),
-          ],
-          s.library,
-          (v) => {
-            s.library = v
-            nav.render()
-          },
-          t('Фильтр по папке', 'Folder filter'),
-        )}
+        ${
+          s.caps.libraries.length < 2
+            ? nothing
+            : options(
+                [
+                  ['', t('Все папки', 'All folders')],
+                  ...s.caps.libraries.map((lib) => [lib.id, linkName(lib), !lib.available]),
+                ],
+                s.library,
+                (v) => {
+                  s.library = v
+                  nav.render()
+                },
+                t('Фильтр по папке', 'Folder filter'),
+              )
+        }
       </div>
       <div class="row">
         ${options(

@@ -86,12 +86,27 @@ async function connect(value) {
     await library()
   })
 }
+let settingsOrigin
 function settings() {
-  if (s.running) return
+  if (s.running || s.busy || s.view === 'settings') return
+  settingsOrigin = {
+    view: s.view,
+    scroll: window.scrollY,
+    trigger: document.activeElement?.getAttribute('aria-label'),
+  }
   s.view = 'settings'
   window.scrollTo(0, 0)
   draw()
   if (s.key && s.ready) refreshTools()
+}
+function closeSettings() {
+  if (s.busy) return
+  const { view, scroll, trigger } = settingsOrigin
+  if (!s.ready && !s.offline && view !== 'library') return home()
+  s.view = view
+  draw()
+  window.scrollTo(0, scroll)
+  if (trigger) document.querySelector('.settings-link')?.focus({ preventScroll: true })
 }
 const refreshTools = () =>
   act(async () => {
@@ -161,10 +176,9 @@ function settingsView() {
     <button type="submit" class="primary">${t('Подключить', 'Connect')}</button>
   </form>`
   return html`<main class="container preferences">
-    <div class="row hero"><h1>${l('settings')}</h1>${back(l('library'), home)}</div>
+    <div class="row hero"><h1>${l('settings')}</h1></div>
     <div class="settings-grid">
-      <section class="surface-pane notes">
-        <h2>${t('Интерфейс', 'Appearance')}</h2>
+      <section class="notes">
         ${setting('theme', l('theme'), [
           ['light', l('light'), 'sun'],
           ['dark', l('dark'), 'moon'],
@@ -176,8 +190,9 @@ function settingsView() {
           ['auto', t('Авто', 'Auto')],
         ])}
       </section>
-      <section class="surface-pane notes">
-        <h2>${l('server')}</h2>
+      <details class="config-group" ?open=${!s.ready}>
+        <summary>${l('server')}<small>${s.ready ? l('online') : l('offline')}</small>${icon('chevron-down')}</summary>
+        <div class="notes">
         ${textStatus('127.0.0.1:8765', s.ready, l('offline'))}
         <p>${t(
           'Запустите Docker. Выполните команду в папке Pereplet. Терминал покажет путь к файлу extension.key.',
@@ -200,15 +215,18 @@ function settingsView() {
                     s.error = ''
                     s.items = []
                     s.doc = null
+                    s.offline = false
+                    s.transfer = null
                     release()
                   }),
                 'quiet',
               )
             : nothing
         }
-      </section>
-      <section class="surface-pane notes">
-        <h2>${t('Папки библиотек', 'Library folders')}</h2>
+      </div></details>
+      <details class="config-group">
+        <summary>${t('Папки библиотек', 'Library folders')}${icon('chevron-down')}</summary>
+        <div class="notes">
         ${s.caps?.libraries.map(
           (lib) => html`<div class="row config-row">
            <span class="row">${icon(lib.available ? 'folder' : 'hard-drive')}<span>${lib.path}<small class="meta-pair"><code>${lib.id}</code><span>${lib.available ? l('online') : l('offline')}</span></small></span></span>
@@ -220,9 +238,10 @@ function settingsView() {
         )}</p>
         ${command(start + ' library add ' + (windows ? '"D:\\Projects"' : '"$HOME/Projects"'))}
         ${command(start + ' library remove <id>')}
-      </section>
-      <section class="surface-pane notes">
-        <h2>${t('Локальные инструменты', 'Local tools')}</h2>
+      </div></details>
+      <details class="config-group">
+        <summary>${t('Агенты и браузер', 'Agents and browser')}${icon('chevron-down')}</summary>
+        <div class="notes">
         ${textStatus('MCP', s.ready && s.caps?.mcp)}
         <p>${t(
           'Подключите скилл и MCP к Codex или Claude Code. Перед установкой вы увидите, какие файлы изменятся.',
@@ -230,25 +249,33 @@ function settingsView() {
         )}</p>
         ${command(start + ' agents install')}
         ${browserSettings(start)}
-      </section>
+      </div></details>
     </div>
   </main>`
 }
 function header() {
   const isDark = document.documentElement.dataset.theme === 'dark'
+  const inSettings = s.view === 'settings'
   return html`<header class="topbar"><div class="container row">
-    <button class="brand" type="button" @click=${home} ?disabled=${s.running}>Pereplet</button>
+    ${
+      inSettings
+        ? back(settingsOrigin.view === 'library' && s.ready ? l('library') : l('back'), closeSettings)
+        : html`<button class="brand" type="button" @click=${home} ?disabled=${s.running}>
+      <img src="./icon48.png" width="28" height="28" alt="">Pereplet</button>`
+    }
     <nav class="row">
       ${
-        s.ready
-          ? html`
-        <button type="button" class="connected quiet" @click=${settings} title=${l('server')} ?disabled=${s.running}>${icon('circle-check')}${l('server')}</button>
-        ${btn('history', l('journal'), journal, 'journal-link quiet ' + (s.view === 'journal' ? 'current' : ''), s.running)}
-        <span class="divider"></span>`
+        s.ready && !inSettings && s.view !== 'journal'
+          ? btn('history', l('journal'), journal, 'journal-link quiet', s.running)
           : nothing
       }
+      ${
+        !inSettings
+          ? html`
       ${ib(isDark ? 'sun' : 'moon', isDark ? l('light') : l('dark'), () => preference('theme', isDark ? 'light' : 'dark'), 'quiet')}
-      ${ib('settings', l('settings'), settings, 'quiet ' + (s.view === 'settings' ? 'current' : ''), s.running)}
+      ${ib('settings', l('settings'), settings, 'quiet settings-link', s.running)}`
+          : nothing
+      }
     </nav>
   </div></header>`
 }
@@ -288,6 +315,12 @@ theme.addEventListener('change', () => {
   apply()
   draw()
 })
+matchMedia('(max-width: 810px)').addEventListener('change', ({ matches }) => {
+  // Keep keyboard focus on the active block when resizing the window.
+  if (matches && document.activeElement?.closest('.structure')) return
+  s.outline = !matches
+  if (s.view === 'project' && s.page === 'preview') draw()
+})
 window.addEventListener('scroll', closeMenus, { passive: true })
 window.addEventListener('resize', closeMenus)
 window.addEventListener('beforeunload', (event) => {
@@ -300,7 +333,8 @@ document.addEventListener('keydown', (e) => {
   if (s.running || document.querySelector('dialog[open]')) return
   if (e.key === 'Escape') {
     if (document.querySelector('[popover]:popover-open')) return
-    if (s.view !== 'library') home()
+    if (s.view === 'settings') return closeSettings()
+    if (s.view !== 'library' || s.trash) home()
   }
   if (e.key === '/' && s.view === 'library' && !e.target.matches('input,textarea')) {
     e.preventDefault()
