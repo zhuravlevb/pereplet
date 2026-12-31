@@ -113,7 +113,7 @@ def scenario(tab, service, settings):
             return
         page.mouse.move(0, 0)
         page.evaluate("document.fonts.ready")
-        page.screenshot(path=SCREENS / (name + ".png"))
+        page.screenshot(path=SCREENS / (name + ".png"), full_page=True)
         if os.getenv("PEREPLET_INSPECT_UI"):
             inspection_copy(page, name, settings.api_key)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")

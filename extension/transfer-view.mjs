@@ -78,6 +78,7 @@ const initial = (kind, mode) => ({
 export async function prepareTransfer() {
   s.models = await store.list()
   const choice = targetChoice(s)
+  toast('')
   s.transfer = { ...initial(choice.kind, choice.mode), ...choice }
 }
 export function pull(mode = 'hse', id = null) {
@@ -91,6 +92,7 @@ export function pull(mode = 'hse', id = null) {
 function switchTarget(mode, kind, selected) {
   const m = s.transfer
   const choice = targetChoice(s, { mode, kind: m.kind === 'pull' ? 'pull' : kind, selected })
+  toast('')
   // Replacing the selection also invalidates checks in progress on the old tab.
   s.transfer = { ...m, ...resetReview(), ...choice, doc: choice.kind === 'sync' ? s.doc : m.doc }
   nav.render()
@@ -111,6 +113,7 @@ export function bindingChanged() {
 export function previousStep() {
   const m = s.transfer
   if (s.running || s.busy || !m) return
+  toast('')
   if (m.step === 'run') return nav.home()
   if (m.step === 'review') {
     Object.assign(m, resetReview())
@@ -744,8 +747,8 @@ function review(m) {
                         'Pereplet saves a separate copy. The project on the site will stay as it is.',
                       )
                     : t(
-                        'Pereplet сохранит изменения в черновике. Проект останется неопубликованным.',
-                        'Pereplet will save the changes to your draft without publishing the project.',
+                        'Проверьте аккаунт и черновик на сайте. Pereplet сохранит правки без публикации.',
+                        'Check the account and draft on HSE Design. Pereplet saves your changes without publishing.',
                       )
               }</small>`
             : nothing

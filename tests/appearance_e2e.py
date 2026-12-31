@@ -66,7 +66,7 @@ def scenario(page, service, settings):
         page.mouse.move(0, 0)
         page.evaluate("document.fonts.ready")
         page.wait_for_timeout(200)
-        page.screenshot(path=SCREENS / (name + ".png"))
+        page.screenshot(path=SCREENS / (name + ".png"), full_page=name == "38-transfer-appearance")
         if os.getenv("PEREPLET_INSPECT_UI"):
             inspection_copy(page, name, settings.api_key)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
@@ -175,9 +175,9 @@ def scenario(page, service, settings):
         page.get_by_text("Параметры переноса", exact=False).first.click()
         expect(page.locator(".manual-appearance")).to_contain_text("#153428")
         expect(page.locator(".manual-appearance .swatch rect")).to_have_css("fill", "rgb(21, 52, 40)")
+        shot("38-transfer-appearance")
         btn("Скопировать цвет").click()
         expect(page.locator("#feedback")).to_contain_text("Скопировано")
-        shot("38-transfer-appearance")
         # No clipboard read permission or site connection is required by the extension.
         page.get_by_role("combobox", name="Версии").select_option(before["head"])
         expect(page.locator(".manual-appearance")).not_to_contain_text("#153428")
