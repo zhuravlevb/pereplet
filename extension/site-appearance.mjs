@@ -105,7 +105,11 @@ export function checkSiteAppearance(before, after, pending) {
         before.color === after.color &&
         before.mark !== after.mark &&
         pending.ids.length === 1 &&
-        (after.ref ? after.ref === pending.ids[0] : !!pending.mark && pending.mark === after.mark),
+        after.original !== false &&
+        // A new original ID also requires the digest proof in acceptRemote.
+        (after.ref
+          ? after.ref === pending.ids[0] || after.original === true
+          : !!pending.mark && pending.mark === after.mark),
       'uncertain',
     )
     return true
@@ -150,6 +154,7 @@ export async function sendSiteAppearance(job, op, io, before, record) {
     await record('uploaded', { name: op.name })
   }
   await before(op, [...b.uploaded])
-  const receipt = await send({ op: 'cover', fileId: b.uploaded[0] })
+  const receipt = await send({ op: 'cover', fileId: b.uploaded[0], coverDigest: op.hash })
   b.pending.mark = receipt.mark
+  return receipt
 }

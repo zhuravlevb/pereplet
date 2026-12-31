@@ -426,26 +426,39 @@ export function inEditor(job, realm = globalThis) {
   // GetMany can replace an uploaded image with a container of renditions.
   // Only the single original bound to this attachment can prove its contents.
   const imageStyles = ['image', 'two_pictures', 'slider', 'dual_greeting']
-  function originalImage(a) {
+  function originalRendition(files, type) {
     const valid = (id) => fileId(id) && !['null', 'undefined', '0'].includes(id)
-    if (a.isDeleted || !valid(a.fileContainerId) || !Array.isArray(a.files)) return
-    const originals = a.files.filter((f) => f?.size === 'original')
+    if (!Array.isArray(files)) return
+    const originals = files.filter((f) => f?.size === 'original')
     if (originals.length !== 1) return
     const f = originals[0]
     if (
-      f.type !== 'postimages' ||
+      f.type !== type ||
       f.isDeleted ||
       f.inProgress ||
-      f.containerId !== a.fileContainerId ||
+      !valid(f.containerId) ||
       !valid(f.fileId) ||
       typeof f.url !== 'string'
     )
       return
     const base = 'https://files.mediiia.ru/'
     const path = f.url.startsWith(base) ? f.url.slice(base.length) : f.url
-    const match = /^postimages\/\d{1,8}\/([\w-]+)\/([\w-]+)\.(?:png|jpe?g|gif)$/i.exec(path)
-    if (match && match[1] === f.containerId && match[2] === f.fileId)
-      return { fileId: f.fileId, url: base + path }
+    const match = /^(postimages|projectimages)\/\d{1,8}\/([\w-]+)\/([\w-]+)\.(png|jpe?g|gif)$/i.exec(path)
+    if (!match || match[1] !== type || match[2] !== f.containerId || match[3] !== f.fileId) return
+    if (
+      type === 'projectimages' &&
+      (!/^jpe?g$/i.test(match[4]) ||
+        f.width !== 1140 ||
+        f.height !== 1600 ||
+        !files.every((img) => img?.type === type && img.containerId === f.containerId))
+    )
+      return
+    return { fileId: f.fileId, containerId: f.containerId, url: base + path }
+  }
+  function originalImage(a) {
+    if (a.isDeleted) return
+    const original = originalRendition(a.files, 'postimages')
+    if (original && original.containerId === a.fileContainerId) return original
   }
 
   // Bind a model file and poster independently. A public rendition is never
@@ -974,12 +987,17 @@ export function inEditor(job, realm = globalThis) {
         const { reason } = draftAccess(project, false)
         must(!reason, reason)
       }
-      const coverRefs = (p) =>
-        Array.isArray(p.titleImages)
-          ? Array.from(
-              new Set(p.titleImages.map((img) => img?.url).filter((v) => expectedType(v) === 'image/jpeg')),
-            ).slice(0, 6)
-          : []
+      // Current cards group all sizes in titleImages, with a relative URL
+      // and a different ID for each file. Never fall back to a thumbnail.
+      function coverFiles(p) {
+        const entries = Array.isArray(p.titleImages) ? p.titleImages : []
+        if (entries.some((img) => img?.type === 'projectimages' || img?.size === 'original')) {
+          const original = !p.titleImages_en?.length && originalRendition(entries, 'projectimages')
+          return { original, variants: true, urls: original ? [original.url] : [] }
+        }
+        const urls = entries.map((img) => img?.url).filter((v) => expectedType(v) === 'image/jpeg')
+        return { urls: [...new Set(urls)].slice(0, 6) }
+      }
       async function cardState(p) {
         const panel = controls()
         const entries = p.titleImages
@@ -1006,21 +1024,24 @@ export function inEditor(job, realm = globalThis) {
         const state = hasPhoto ? 'present' : busy ? 'pending' : known ? 'empty' : 'unknown'
         const raw = p.additionalInfo?.color
         const color = hex(raw)
-        const refs = Array.isArray(entries)
-          ? entries.map((img) => [
+        const cover = coverFiles(p)
+        const identity = cover.original ? [cover.original] : entries
+        const refs = Array.isArray(identity)
+          ? identity.map((img) => [
               img?.fileId || img?.file?.fileId || null,
               String(img?.url || '').split(/[?#]/)[0],
             ])
           : []
-        const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(refs)))
-        const mark = Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('')
-        const idRef = refs.map((r) => r[0]).find(fileId)
+        const fingerprint = cover.variants ? [!!cover.original, refs] : refs
+        const mark = await digestOf(new TextEncoder().encode(JSON.stringify(fingerprint)))
+        const idRef = cover.variants ? cover.original?.fileId : refs.map((r) => r[0]).find(fileId)
         const editable = !article && p.status === 0 && !p.isAdaptiveCard && !p.isBilingual
         return {
           state,
           mark,
           ref: idRef || null,
-          jpegCount: coverRefs(p).length,
+          jpegCount: cover.urls.length,
+          ...(cover.variants ? { original: !!cover.original } : {}),
           color,
           canCover: editable && state === 'empty' && typeof UploadFileAPI?.Upload === 'function',
           canColor:
@@ -1032,6 +1053,7 @@ export function inEditor(job, realm = globalThis) {
         }
       }
       const card = await cardState(project)
+      const hasCoverDigest = typeof job.coverDigest === 'string' && /^[a-f0-9]{64}$/.test(job.coverDigest)
       async function checkSetting(done) {
         for (const wait of [0, 400, 900, 1700, 2900, 5000]) {
           if (wait) await delay(wait)
@@ -1052,9 +1074,25 @@ export function inEditor(job, realm = globalThis) {
             conflict,
           )
           const status = await cardState(fresh)
-          if (done(status)) return { ok: true, mark: status.mark }
+          if (!done(status)) continue
+          if (job.op === 'cover' && status.original && status.ref !== job.fileId)
+            return verifyCover(fresh, status.mark)
+          return { ok: true, mark: status.mark }
         }
-        throw new Stop('Редактор не подтвердил оформление. Проверьте карточку проекта перед продолжением.')
+        throw new Stop(job.op === 'cover' ? 'coverUnconfirmed' : 'backgroundUnconfirmed')
+      }
+      async function verifyCover(p, mark) {
+        const { original, urls } = coverFiles(p)
+        must(original && hasCoverDigest, conflict)
+        guard()
+        confirmActor(p)
+        const { bytes } = await downloaded({ refs: urls }).catch(() => {
+          throw new Stop('coverRead')
+        })
+        must((await digestOf(bytes)) === job.coverDigest, 'coverMismatch')
+        guard()
+        confirmActor(p)
+        return { ok: true, mark, verifiedCover: true }
       }
       async function changeSetting() {
         if (job.op === 'background') {
@@ -1076,7 +1114,7 @@ export function inEditor(job, realm = globalThis) {
           control.set(job.background)
           return checkSetting((next) => next.color === job.background && next.mark === card.mark)
         }
-        must(job.op === 'cover' && card.canCover && fileId(job.fileId), conflict)
+        must(job.op === 'cover' && card.canCover && fileId(job.fileId) && hasCoverDigest, conflict)
         const response = await deadline(
           UploadFileAPI.Upload({
             fileId: job.fileId,
@@ -1093,17 +1131,17 @@ export function inEditor(job, realm = globalThis) {
             (!response?.errors || !Object.keys(response.errors).length),
           'Сайт не подтвердил загрузку обложки. Проверьте карточку проекта.',
         )
-        return checkSetting(
-          (next) =>
-            next.state === 'present' &&
-            next.color === card.color &&
-            (next.ref === job.fileId ||
-              (!next.ref &&
-                next.mark !== card.mark &&
-                (response?.ok === true ||
-                  (Number(response?.status) >= 200 && Number(response?.status) < 300) ||
-                  response?.success === true))),
-        )
+        return checkSetting((next) => {
+          if (next.state !== 'present' || next.color !== card.color || next.original === false) return false
+          if (next.ref === job.fileId || next.original) return true
+          return (
+            !next.ref &&
+            next.mark !== card.mark &&
+            (response?.ok === true ||
+              (Number(response?.status) >= 200 && Number(response?.status) < 300) ||
+              response?.success === true)
+          )
+        })
       }
 
       async function getRows() {
@@ -1297,7 +1335,7 @@ export function inEditor(job, realm = globalThis) {
             conflict,
           )
           const item = wantCover
-            ? { refs: [coverRefs(project)[job.coverIndex]] }
+            ? { refs: [coverFiles(project).urls[job.coverIndex]] }
             : rows.flatMap(sources).find((a) => a.key === job.fileId)
           const { bytes, mime } = await downloaded(item)
           guard()
@@ -1340,7 +1378,8 @@ export function inEditor(job, realm = globalThis) {
         return { ok: true, stamp, title, count: 0 }
       }
       must(job.stamp === stamp && job.count === rows.length, conflict)
-      if (job.op === 'verify' && !job.images) return { ok: true, count: rows.length, stamp }
+      if (job.op === 'verify' && !job.images && !job.coverDigest)
+        return { ok: true, count: rows.length, stamp }
       guard()
       const { userId, reason } = draftAccess(project)
       must(!reason, reason)
@@ -1386,6 +1425,9 @@ export function inEditor(job, realm = globalThis) {
         guard()
         confirmActor(project)
         return keys
+      }
+      if (job.op === 'verify' && job.coverDigest) {
+        return { ...(await verifyCover(project, card.mark)), count: rows.length, stamp }
       }
       if (job.op === 'verify') {
         const saved = rows.at(-1)

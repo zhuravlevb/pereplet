@@ -274,6 +274,32 @@ async function acceptRemote(body, actual, editor, receipt) {
   }
   // Validate the entire change before fetching originals or updating the journal.
   checkAfter(body.expected, actual, verifyFiles ? { ...pending, ids } : pending, body)
+  const cover = op.action === 'siteCover' && actual.card?.original && actual.card.ref !== pending.ids[0]
+  if (cover) {
+    // The card may already be saved when the extension reopens. Recheck
+    // only its original, never repeat Upload or replace existing artwork.
+    check(
+      /^[a-f0-9]{64}$/.test(op.hash) &&
+        op.hash === body.remoteOps[body.cursor]?.hash &&
+        eq(pending.ids, body.uploaded),
+      'uncertain',
+    )
+    const proof =
+      receipt ??
+      (await editor.send({
+        op: 'verify',
+        stamp: actual.stamp,
+        count: actual.count,
+        coverDigest: op.hash,
+      }))
+    check(
+      proof?.ok &&
+        proof.verifiedCover === true &&
+        proof.mark === actual.card.mark &&
+        (!!receipt || snapEqual(proof, actual)),
+      'uncertain',
+    )
+  }
   if (verifyFiles) {
     for (const [i, id] of ids.entries()) {
       if (id === pending.ids[i]) continue
@@ -302,14 +328,14 @@ async function acceptRemote(body, actual, editor, receipt) {
           images: { remoteId: saved.remoteId, ids: pending.ids, digests: target.media },
         }))
       check(proof?.ok && snapEqual(proof, actual) && eq(proof.images, ids), 'uncertain')
-      if (!receipt) {
-        // Reading the original may take time. A new snapshot also checks
-        // ownership and publication, which can change without editing a post.
-        const latest = await editor.send({ op: 'snapshot' })
-        check(latest?.writable, readOnlyReason(latest))
-        check(snapEqual(latest, actual), 'stale')
-      }
     }
+  }
+  if ((images || cover) && !receipt) {
+    // Reading the original may take time. A new snapshot also checks
+    // ownership and publication, which can change without editing a post.
+    const latest = await editor.send({ op: 'snapshot' })
+    check(latest?.writable, readOnlyReason(latest))
+    check(snapEqual(latest, actual), 'stale')
   }
   if (op.action === 'append') body.ids[op.id] = saved.remoteId
   if (op.action === 'remove') delete body.ids[op.id]
@@ -495,8 +521,8 @@ export async function execute(job, io) {
       const op = b.remoteOps[b.cursor]
       if (!editor.model) check(allowSiteOp(job, op), 'manualEdit')
       if (op.action === 'siteCover' || op.action === 'siteColor') {
-        await sendSiteAppearance(job, op, io, before, record)
-        await acceptRemote(b, await snapshot(), editor)
+        const receipt = await sendSiteAppearance(job, op, io, before, record)
+        await acceptRemote(b, await snapshot(), editor, receipt)
         await record('appearanceSaved', { action: op.action })
         continue
       }

@@ -326,6 +326,22 @@ export function explain(err) {
       'У презентации уже есть обложка. Выберите «Заменить обложку».',
       'This presentation already has a cover. Choose Replace cover.',
     ),
+    backgroundUnconfirmed: t(
+      'Редактор не подтвердил цвет фона. Проверьте его в карточке проекта.',
+      'The editor did not confirm the background color. Check it in the project card.',
+    ),
+    coverUnconfirmed: t(
+      'Редактор не подтвердил обложку. Проверьте карточку проекта и повторите проверку через «Журнал».',
+      'The editor did not confirm the cover. Check the project card and try verifying it again in Activity.',
+    ),
+    coverRead: t(
+      'Не удалось прочитать оригинал обложки. Повторите проверку через «Журнал».',
+      'Could not read the original cover. Try verifying it again in Activity.',
+    ),
+    coverMismatch: t(
+      'Обложка в карточке проекта отличается от отправленного файла. Сравните их перед продолжением.',
+      'The cover in the project card differs from the uploaded file. Compare them before resuming.',
+    ),
     missing_media: t('Добавьте недостающий файл.', 'Add the missing file.'),
     modelEndpoint: t(
       'Редактор не подтвердил адрес сервиса 3D. Откройте карточку проекта заново.',

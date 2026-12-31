@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fixture, id } from './fixture.mjs'
 import { hash } from '../extension/merge.mjs'
+import { explain, setLanguage } from '../extension/i18n.mjs'
 import { execute, inspectResume, planTransfer, plannedUploads } from '../extension/transfer.mjs'
 
 const jpeg = readFileSync(new URL('../examples/pole-cover.jpg', import.meta.url))
@@ -19,6 +20,19 @@ const local = {
   blocks: [{ id: 'one', type: 'text', text: 'От черновика к книге.' }],
 }
 const ref = 'https://files.mediiia.ru/projectimage/original.jpg'
+
+function renditions() {
+  const containerId = 'c'.repeat(32)
+  return ['original', 'w200', 'w300', 'w400', 'w500', 'w600', 'w800'].map((size) => ({
+    fileId: 'saved-' + size,
+    type: 'projectimages',
+    containerId,
+    size,
+    width: size === 'original' ? 1140 : 200,
+    height: size === 'original' ? 1600 : 280,
+    url: 'projectimages/1/' + containerId + '/saved-' + size + '.jpg',
+  }))
+}
 
 function setup(opts = {}) {
   const events = [],
@@ -50,7 +64,9 @@ function setup(opts = {}) {
             actions.push('attach')
             assert.equal(f.rows.length, 1)
             if (opts.reject) return { ok: false, status: 409 }
-            f.project.titleImages = [{ url: ref, ...(opts.noRef ? {} : { fileId: fields.fileId }) }]
+            f.project.titleImages = opts.renditions?.() ?? [
+              { url: ref, ...(opts.noRef ? {} : { fileId: fields.fileId }) },
+            ]
             return { ok: true }
           },
         },
@@ -129,6 +145,284 @@ function setup(opts = {}) {
   return { f, events, colors, actions, editor, io, plan, props }
 }
 
+test('Карточка меняет ID обложки и возвращает оригинал и шесть миниатюр с относительными адресами', async () => {
+  const seen = []
+  const x = setup({
+    renditions,
+    project: { additionalInfo: { color: '#15229f' } },
+    fetch: async (url, opts) => {
+      seen.push(url)
+      assert.equal(opts.credentials, 'omit')
+      assert.equal(opts.referrerPolicy, 'no-referrer')
+      assert.equal(opts.cache, 'no-store')
+      assert.equal(opts.redirect, 'error')
+      return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } })
+    },
+  })
+  const { job } = await x.plan()
+  assert.deepEqual(
+    job.body.remoteOps.map((op) => op.action),
+    ['append', 'siteCover'],
+  )
+  await execute(job, x.io)
+  assert.equal(job.state, 'done')
+  assert.deepEqual(x.colors, [])
+  assert.deepEqual(x.f.uploads, [cover.name])
+  assert.equal(x.actions.filter((s) => s === 'attach').length, 1)
+  assert.deepEqual(seen, ['https://files.mediiia.ru/' + renditions()[0].url])
+  assert.doesNotMatch(JSON.stringify(x.events), /projectimages|files\.mediiia|base64/)
+})
+
+const originalURL = 'https://files.mediiia.ru/' + renditions()[0].url
+const serve = (body = jpeg, type = 'image/jpeg') => new Response(body, { headers: { 'Content-Type': type } })
+
+test('Учитывает ID только оригинала и не скачивает его при прямом совпадении', async () => {
+  for (const matchOriginal of [true, false]) {
+    const reads = []
+    const x = setup({
+      renditions() {
+        const entries = renditions()
+        const file = entries[matchOriginal ? 0 : 1]
+        file.url = file.url.replace(file.fileId, 'file1')
+        file.fileId = 'file1'
+        return entries.reverse()
+      },
+      fetch: (url) => {
+        reads.push(url)
+        return serve()
+      },
+    })
+    const { job } = await x.plan()
+    await execute(job, x.io)
+    assert.equal(job.state, 'done')
+    assert.deepEqual(reads, matchOriginal ? [] : [originalURL])
+    assert.equal(x.actions.filter((s) => s === 'attach').length, 1)
+  }
+})
+
+test('Проверяет доступность контрольной суммы до привязки обложки', async () => {
+  const x = setup({ renditions })
+  const { job } = await x.plan()
+  const { stamp, count } = job.body.expected
+  for (const coverDigest of [undefined, 'broken', [digest]]) {
+    const result = await x.f.send({ op: 'cover', fileId: 'file1', stamp, count, coverDigest })
+    assert.equal(result.ok, false)
+  }
+  assert.ok(!x.actions.includes('attach'))
+})
+
+test('Оригинал появляется после миниатюр. Проверка не повторяет запись, порядок копий не меняет снимок', async () => {
+  let reads = 0
+  const x = setup({
+    renditions() {
+      const entries = renditions().reverse()
+      Object.defineProperty(entries.at(-1), 'inProgress', { enumerable: true, get: () => ++reads === 1 })
+      return entries
+    },
+    fetch: async (url) => {
+      assert.equal(url, originalURL)
+      return serve()
+    },
+  })
+  const { job } = await x.plan()
+  await execute(job, x.io)
+  assert.ok(reads > 1)
+  assert.deepEqual(x.colors, ['#15229f'])
+  assert.deepEqual(x.f.uploads, [cover.name])
+  assert.equal(x.actions.filter((s) => s === 'attach').length, 1)
+  const snapshot = () => x.editor.send({ op: 'snapshot' })
+  const saved = await snapshot()
+  assert.equal(saved.card.jpegCount, 1)
+  x.f.project.titleImages.reverse()
+  x.f.project.titleImages.pop()
+  assert.deepEqual(await snapshot(), saved)
+  x.f.project.titleImages[0].url = x.f.project.titleImages[0].url.replace('/1/', '/2/')
+  assert.notEqual((await snapshot()).stamp, saved.stamp)
+})
+
+test('После потери ответа сверяет только оригинал. Проверка и продолжение не перезаписывают карточку', async () => {
+  const reads = []
+  const x = setup({
+    renditions,
+    lost: 'cover',
+    fetch: async (url) => {
+      reads.push(url)
+      return serve()
+    },
+  })
+  const { job } = await x.plan()
+  await assert.rejects(execute(job, x.io), /offline/)
+  assert.equal(job.state, 'unknown')
+  assert.equal(job.body.pending.op.action, 'siteCover')
+  const interrupted = JSON.parse(JSON.stringify(job))
+  const { observed } = await inspectResume(job, x.io)
+  assert.deepEqual(job, interrupted)
+  assert.equal(observed.body.pending, null)
+  assert.deepEqual(plannedUploads(observed.body), [])
+  await execute(interrupted, x.io)
+  assert.equal(interrupted.state, 'done')
+  assert.deepEqual(reads, [originalURL, originalURL, originalURL])
+  assert.deepEqual(x.colors, ['#15229f'])
+  assert.deepEqual(x.f.uploads, [cover.name])
+  assert.equal(x.actions.filter((s) => s === 'attach').length, 1)
+  await assert.rejects(inspectResume({ ...job, state: 'stopped' }, x.io), /target/)
+})
+
+test('Чужой JPEG, другой MIME и ошибка чтения не подтверждают обложку', async () => {
+  const altered = Buffer.from(jpeg)
+  altered[altered.length - 1] ^= 1
+  for (const [response, error] of [
+    [() => serve(altered), /coverMismatch/],
+    [() => serve(jpeg, 'image/png'), /coverRead/],
+    [() => new Response(null, { status: 404 }), /coverRead/],
+    [() => Promise.reject(Error('private detail')), /coverRead/],
+  ]) {
+    const x = setup({ renditions, fetch: response })
+    const { job } = await x.plan()
+    await assert.rejects(execute(job, x.io), error)
+    await assert.rejects(inspectResume(job, x.io), error)
+    assert.equal(job.state, 'unknown')
+    assert.equal(job.body.pending.op.action, 'siteCover')
+    assert.deepEqual(x.f.uploads, [cover.name])
+    assert.equal(x.actions.filter((a) => a === 'attach').length, 1)
+  }
+})
+
+test('Ошибки фона и обложки различаются, ожидание не повторяет запись', async (t) => {
+  const timer = globalThis.setTimeout
+  t.mock.method(globalThis, 'setTimeout', (callback, ms) => timer(callback, ms <= 5000 ? 0 : ms))
+  const bg = setup({ props: { onColorChange() {} } })
+  await assert.rejects(execute((await bg.plan()).job, bg.io), /backgroundUnconfirmed/)
+  assert.equal(bg.actions.filter((a) => a === 'background').length, 1)
+  assert.deepEqual(bg.f.uploads, [])
+  const art = setup({ renditions: () => renditions().slice(1) })
+  await assert.rejects(execute((await art.plan()).job, art.io), /coverUnconfirmed/)
+  assert.equal(art.actions.filter((a) => a === 'attach').length, 1)
+  assert.deepEqual(art.f.uploads, [cover.name])
+})
+
+test('Сообщения о сверке оформления называют нужную настройку на обоих языках', () => {
+  globalThis.document = { documentElement: {} }
+  try {
+    for (const locale of ['ru', 'en']) {
+      setLanguage(locale)
+      assert.match(explain('backgroundUnconfirmed'), locale === 'ru' ? /фон/ : /background/)
+      for (const key of ['coverUnconfirmed', 'coverRead', 'coverMismatch'])
+        assert.match(explain(Error(key)), locale === 'ru' ? /обложк/i : /cover/i)
+    }
+  } finally {
+    setLanguage('ru')
+    delete globalThis.document
+  }
+})
+
+test('При обратном переносе выбирает оригинал даже за пределами первых шести вариантов', async () => {
+  const reads = []
+  const entries = renditions().reverse()
+  const x = setup({
+    project: { titleImages: entries, additionalInfo: { color: '#15229f' } },
+    fetch: (url) => {
+      reads.push(url)
+      return serve()
+    },
+  })
+  x.f.rows.push({
+    postId: 'row-1',
+    longreadId: x.f.project.longreadId,
+    position: 0,
+    style: 'normal',
+    text: 'Текст',
+    attachments: [],
+  })
+  const { job, ready } = await x.plan({ kind: 'pull', library: 'one' })
+  assert.equal(ready, true)
+  await execute(job, x.io)
+  const saved = await x.io.readBack()
+  assert.equal(saved.validation.cover.copy, digest)
+  assert.equal(saved.meta.background, '#15229f')
+  assert.deepEqual(reads, [originalURL, originalURL])
+  assert.doesNotMatch(JSON.stringify(job), /projectimages|files\.mediiia|base64/)
+})
+
+test('При возобновлении не использует миниатюры, чужие адреса и не проверяет изменённый или чужой проект', async () => {
+  const x = setup({ renditions, lost: 'cover', fetch: () => serve() })
+  const { job } = await x.plan()
+  await assert.rejects(execute(job, x.io), /offline/)
+  const original = structuredClone(x.f.project)
+  const before = x.actions.filter((a) => a === 'verify').length
+  for (const change of [
+    (list) => list.shift(),
+    (list) => list.push({ ...list[0] }),
+    (list) => Object.assign(list[0], { width: 1139 }),
+    (list) => Object.assign(list[0], { height: 1599 }),
+    (list) => Object.assign(list[0], { isDeleted: true }),
+    (list) => Object.assign(list[0], { inProgress: true }),
+    (list) => Object.assign(list[0], { fileId: 'other' }),
+    (list) => Object.assign(list[1], { containerId: 'other' }),
+    (list) => Object.assign(list[0], { type: 'postimages' }),
+    (list) => Object.assign(list[0], { url: 'https://files.mediiia.ru.example.org/' + list[0].url }),
+    (list) => Object.assign(list[0], { url: list[0].url + '?signed=private' }),
+    (list) => Object.assign(list[0], { url: list[1].url }),
+    (list) => Object.assign(list[0], { url: '../' + list[0].url }),
+  ]) {
+    x.f.project.titleImages = renditions()
+    change(x.f.project.titleImages)
+    await assert.rejects(inspectResume(job, x.io), /uncertain/)
+    assert.equal((await x.editor.send({ op: 'snapshot' })).card.jpegCount, 0)
+  }
+  for (const [change, code] of [
+    [{ additionalInfo: { color: '#000000' } }, 'uncertain'],
+    [{ authorId: 'other' }, 'draftOwner'],
+    [{ status: 1 }, 'draftPublished'],
+    [{ status: 10 }, 'draftLink'],
+    [{ coAuthorIds: ['other'] }, 'draftShared'],
+  ]) {
+    Object.assign(x.f.project, original, change)
+    await assert.rejects(inspectResume(job, x.io), { message: code })
+  }
+  assert.equal(x.actions.filter((a) => a === 'verify').length, before)
+  assert.equal(x.actions.filter((a) => a === 'attach').length, 1)
+})
+
+test('Результат сверки привязан к оригиналу и контрольной сумме из плана', async () => {
+  for (const invalid of [{ verifiedCover: false }, { mark: 'other' }]) {
+    const x = setup({ renditions, fetch: () => serve() })
+    const { job } = await x.plan()
+    const send = x.editor.send
+    x.editor.send = async (message) => {
+      const reply = await send(message)
+      return message.op === 'cover' ? { ...reply, ...invalid } : reply
+    }
+    await assert.rejects(execute(job, x.io), /uncertain/)
+    const altered = JSON.parse(JSON.stringify(job))
+    altered.body.pending.op.hash = '1'.repeat(64)
+    await assert.rejects(inspectResume(altered, x.io), /uncertain/)
+    assert.equal(job.state, 'unknown')
+  }
+})
+
+test('После сверки обложки заново проверяет доступ и цвет', async () => {
+  for (const [change, reason] of [
+    [{ coAuthorIds: ['other'] }, 'draftShared'],
+    [{ additionalInfo: { color: '#222222' } }, 'stale'],
+  ]) {
+    let checking = false
+    const x = setup({
+      renditions,
+      lost: 'cover',
+      fetch: () => {
+        if (checking) Object.assign(x.f.project, change)
+        return serve()
+      },
+    })
+    const { job } = await x.plan()
+    await assert.rejects(execute(job, x.io), /offline/)
+    checking = true
+    await assert.rejects(inspectResume(job, x.io), { message: reason })
+    assert.equal(x.actions.filter((a) => a === 'attach').length, 1)
+  }
+})
+
 test('Цвет ставится штатным обработчиком, обложка загружается последней. Проверяем ответ и карточку', async () => {
   for (const noRef of [false, true]) {
     const x = setup({ noRef })
@@ -166,7 +460,13 @@ test('Черновик с обложкой, незавершённым выбо�
     const x = setup(options)
     const { job } = await x.plan()
     assert.ok(!job.body.remoteOps.some((op) => op.action === 'siteCover'))
-    const res = await x.f.send({ op: 'cover', fileId: 'file1', stamp: job.body.expected.stamp, count: 0 })
+    const res = await x.f.send({
+      op: 'cover',
+      fileId: 'file1',
+      coverDigest: digest,
+      stamp: job.body.expected.stamp,
+      count: 0,
+    })
     assert.equal(res.ok, false)
     assert.ok(!x.actions.includes('attach'))
     assert.doesNotMatch(JSON.stringify(job), /sig=private/)
