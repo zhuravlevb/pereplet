@@ -160,6 +160,7 @@ article:is([data-layout=small],[data-layout=tablet],[data-layout=phone]) blockqu
 .large-link:hover {text-decoration-thickness:.1em}
 article[data-layout=tablet] .large-link {font-size:22px;line-height:28px}
 img {width:100%;height:auto;display:block}
+img[aria-busy=true] {background:color-mix(in srgb,var(--work-ink) 9%,transparent);color:transparent;font-size:0}
 .pair {display:flex;align-items:center;gap:var(--pair-gap)}
 .pair img {flex:1 1 0;min-width:0;width:0}
 article[data-layout=phone] .pair {flex-direction:column}

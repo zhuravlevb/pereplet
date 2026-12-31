@@ -9,6 +9,7 @@ import {
   btn,
   ib,
   icon,
+  hint,
   act,
   toast,
   dialog,
@@ -30,9 +31,13 @@ const filename = (names) => names?.join(', ')
 const indexLabel = (i) => String(i + 1).padStart(2, '0')
 const number = (sha) => s.versions.length - s.versions.findIndex((v) => v.sha === sha)
 const versionLabel = (sha) => t('Версия ', 'Version ') + number(sha)
-export async function openProject(ref, scrollTo = 0) {
-  const [doc, versions, links] = await Promise.all([api.open(ref), api.versions(ref), api.links(ref)])
-  const images = await loadImages(doc)
+export async function openProject(ref, scrollTo = 0, saved = null) {
+  const [doc, versions, links] = await Promise.all([
+    saved ?? api.open(ref),
+    api.versions(ref),
+    api.links(ref),
+  ])
+  const images = loadImages(doc)
   release(images)
   Object.assign(s, {
     doc,
@@ -67,7 +72,7 @@ export async function changePage(page) {
   }
   if (page === 'preview') {
     s.transfer = null
-    const images = s.shown === s.doc ? s.images : await loadImages(s.doc)
+    const images = s.shown === s.doc ? s.images : loadImages(s.doc)
     release(images)
     s.shown = s.doc
     s.images = images
@@ -132,9 +137,20 @@ function issueLabel(issue) {
 function validation() {
   const { issues, assets } = s.doc.validation
   return html`<div class="validation">
-    <div class="row"><span class="row">${icon(issues.length ? 'circle-alert' : 'circle-check')}
-      ${issues.length ? t('Замечания', 'Issues') + ' (' + issues.length + ')' : t('Проверено', 'Validated')}</span>
-      ${assets.length ? btn('images', t('Медиа', 'Media'), mediaDialog, 'small') : nothing}</div>
+    <div class="row">${
+      issues.length
+        ? html`<span class="badge problems">${icon('circle-alert')} ${t('Замечания', 'Issues')} (${issues.length})</span>`
+        : hint(
+            'validation-hint',
+            t('Что проверено?', 'What was checked?'),
+            html`<span class="badge clean">${icon('circle-check')} ${t('Проверено', 'Validated')}</span>`,
+            t(
+              'В локальной версии нет замечаний. Черновик HSE Design проверяется отдельно при переносе.',
+              'No issues were found in the local version. Pereplet checks the HSE Design draft separately during transfer.',
+            ),
+          )
+    }
+      ${assets.length ? btn('images', t('Медиа', 'Media'), mediaDialog, 'small', !!pendingMove) : nothing}</div>
     ${issues.map(
       (
         issue,
@@ -183,6 +199,7 @@ function mediaDialog() {
   )
 }
 function editBlock(i, add = false) {
+  if (pendingMove) return
   const doc = s.doc
   if (doc.changed.length) return saveChanges(doc)
   const b = add ? {} : structuredClone(doc.blocks[i])
@@ -214,7 +231,7 @@ function editBlock(i, add = false) {
       blocks.splice(i, add ? 0 : 1, block)
       normalize({ version: 1, title: doc.meta.title, blocks: blocks.map(({ id, ...rest }) => rest) })
       const result = await api.edit(doc, { blocks, message: data.get('message') }, assets)
-      await openProject(doc, i)
+      await openProject(doc, i, result)
       if (!result.written.length) toast(explain('same'))
     },
   )
@@ -228,12 +245,19 @@ function removeBlock(doc, i) {
     t('Убрать блок', 'Remove block'),
     async () => {
       const blocks = doc.blocks.filter((_, index) => index !== i)
-      await api.edit(doc, { blocks, message: t('Убран блок ', 'Removed block ') + (i + 1) }, new Map())
-      await openProject(doc, Math.max(0, Math.min(i, blocks.length - 1)))
+      const saved = await api.edit(
+        doc,
+        { blocks, message: t('Убран блок ', 'Removed block ') + (i + 1) },
+        new Map(),
+      )
+      await openProject(doc, Math.max(0, Math.min(i, blocks.length - 1)), saved)
     },
     { danger: true },
   )
 }
+// Preview the new order only in the outline. The document and preview stay
+// at the last confirmed revision until /edit succeeds.
+let pendingMove
 async function move(doc, from, to) {
   if (s.doc !== doc || s.page !== 'preview' || s.view !== 'project') throw Error('stale')
   if (from === to) return
@@ -242,10 +266,18 @@ async function move(doc, from, to) {
     `Блок ${from + 1} перемещён на место ${to + 1}`,
     `Moved block ${from + 1} to position ${to + 1}`,
   )
-  const next = await api.edit(doc, { blocks, message })
-  if (s.doc !== doc) return
-  s.doc = s.shown = next
-  s.selected = to
+  let next
+  pendingMove = { doc, blocks, to }
+  try {
+    nav.render()
+    next = await api.edit(doc, { blocks, message })
+    if (s.doc !== doc) return
+    s.doc = s.shown = next
+    s.selected = to
+  } finally {
+    pendingMove = null
+    nav.render()
+  }
   s.versions = await api.versions(next)
   toast(message)
   requestAnimationFrame(() => {
@@ -297,16 +329,21 @@ function handle(doc, i) {
     @keydown=${keyboard} @click=${choosePosition}>${icon('grip-vertical')}</button>`
 }
 function outline() {
-  const blocks = s.doc.blocks
+  const pending = pendingMove?.doc === s.doc ? pendingMove : null
+  const blocks = pending?.blocks ?? s.doc.blocks
+  const selected = pending?.to ?? s.selected
   return html`<div class="outline structure">
     <div class="row aside-title"><h2>${t('Структура', 'Outline')}</h2><span class="muted">${blocks.length}</span>
       ${ib('x', t('Скрыть список блоков', 'Hide block list'), toggleOutline, 'close-outline')}
     </div>
     ${!s.offline && blocks.length > 1 ? html`<span id="grip-help" hidden>${t('Перетащите блок мышью, нажмите на ручку и выберите место или используйте стрелки вверх и вниз.', 'Drag the block, click to choose a position, or use the up and down arrow keys.')}</span>` : nothing}
-    <nav aria-label=${t('Блоки презентации', 'Presentation blocks')}>${blocks.map(
-      (b, i) => html`<div class="line ${s.selected === i ? 'selected' : ''}">
+    <nav aria-label=${t('Блоки презентации', 'Presentation blocks')} aria-busy=${!!pending} ?inert=${!!pending}>${blocks.map(
+      (
+        b,
+        i,
+      ) => html`<div class="line ${selected === i ? 'selected' : ''} ${b !== s.doc.blocks[i] ? 'saving' : ''}">
       ${s.offline ? nothing : handle(s.doc, i)}
-      <button type="button" class="line-label" aria-current=${s.selected === i ? 'true' : 'false'} title=${b.anchor || b.text || blockLabel(b.type)} @click=${() => reveal(i)}>
+      <button type="button" class="line-label" aria-current=${selected === i ? 'true' : 'false'} title=${b.anchor || b.text || blockLabel(b.type)} @click=${() => reveal(i)}>
         <span>${indexLabel(i)}</span><span>${typesetText(b.anchor) || blockLabel(b.type)}</span></button>
       ${
         s.offline
@@ -320,7 +357,7 @@ function outline() {
       s.offline
         ? nothing
         : html`
-      ${btn('plus', t('Добавить блок', 'Add block'), () => editBlock(blocks.length, true), 'flat', blocks.length >= 100)}
+      ${btn('plus', t('Добавить блок', 'Add block'), () => editBlock(blocks.length, true), 'flat', !!pending || blocks.length >= 100)}
       ${blocks.length ? validation() : nothing}
       ${previewAction()}`
     }
@@ -335,6 +372,7 @@ function previewAction() {
     t('Перенести', 'Transfer'),
     () => act(() => changePage('transfer')),
     'primary transfer-now',
+    !!pendingMove,
   )
 }
 function zoomControls() {
@@ -387,19 +425,20 @@ function viewSheet(doc, edit = false) {
 }
 
 async function inspectVersion(sha) {
-  const [shown, images] = await readAt(sha)
+  const shown = await readAt(sha)
+  const images = loadImages(shown)
   release(images)
   Object.assign(s, { shown, images, compare: null, compareImages: null, zoom: 0 })
 }
 async function readAt(sha) {
-  const shown = sha ? await api.open(s.doc, sha) : s.doc
-  return [shown, await loadImages(shown)]
+  return sha ? api.open(s.doc, sha) : s.doc
 }
 async function compareWith(sha) {
   const current = s.shown.version
   const reversed = sha && number(current) > number(sha)
   const [left, right] = reversed ? [sha, current] : [current, sha]
-  const [diff, [peer, images]] = await Promise.all([api.compare(s.doc, left, right), readAt(sha)])
+  const [diff, peer] = await Promise.all([api.compare(s.doc, left, right), readAt(sha)])
+  const images = loadImages(peer)
   release(s.images, images)
   s.compare = { peer, diff, left, right, reversed }
   s.compareImages = images
@@ -513,14 +552,14 @@ function versions() {
 }
 export function projectLabel() {
   const { doc, offline } = s
-  return html`<div class="row doc-label">
+  return html`<div class="row doc-label" ?inert=${!!pendingMove}>
     ${ib('arrow-left', offline ? t('Вернуться к подключению', 'Back to connection') : l('library'), nav.home, 'go-home')}
     <h1 title=${doc.meta.title}>${typesetText(doc.meta.title)}</h1>
     ${!offline ? cardMenu(doc, () => act(() => openProject(doc))) : nothing}
     ${
       offline || !doc.changed.length
         ? html`<span class="row muted saved" role="status">
-      ${offline ? t('Локальный просмотр', 'Offline preview') : html`${icon('check')}${l('clean')}`}
+      ${pendingMove ? t('Сохраняем порядок…', 'Saving order…') : offline ? t('Локальный просмотр', 'Offline preview') : html`${icon('check')}${l('clean')}`}
     </span>`
         : nothing
     }
@@ -534,6 +573,7 @@ export function projectAction() {
     l(toVersions ? 'versions' : 'preview'),
     () => act(() => changePage(toVersions ? 'versions' : 'preview')),
     'quiet version-action',
+    !!pendingMove,
   )
 }
 export function projectView() {
@@ -583,11 +623,11 @@ export function projectView() {
                 ${
                   hasBlocks
                     ? html`<button type="button" class="paper-action" aria-label=${typographyLabel()} title=${typographyLabel()}
-                  ?disabled=${!doc.validation.valid} @click=${() => reviewTypography(openProject, saveChanges)}>
+                  ?disabled=${!!pendingMove || !doc.validation.valid} @click=${() => reviewTypography(openProject, saveChanges)}>
                   ${icon('type')}<span>${typographyLabel()}</span></button>`
                     : nothing
                 }
-                <button type="button" class="paper-action appearance-open" title=${l('appearance')} aria-label=${l('appearance')} @click=${showAppearance}>
+                <button type="button" class="paper-action appearance-open" ?disabled=${!!pendingMove} title=${l('appearance')} aria-label=${l('appearance')} @click=${showAppearance}>
                 ${icon('palette')}<span>${l('appearance')}</span></button>
               </div>`
                 : html`<span></span>`

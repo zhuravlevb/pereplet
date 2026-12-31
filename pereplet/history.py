@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from .paths import (
     Problem,
     case_check,
     digest,
+    file_stamp,
     inventory,
     linked,
     project_file,
@@ -85,6 +87,7 @@ def validate_config(data: bytes):
 
 def git_guard(root: Path):
     git_dir = root / ".git"
+    files = {}
     require(
         git_dir.is_dir() and not linked(git_dir),
         "У презентации должен быть свой репозиторий Git.",
@@ -107,6 +110,8 @@ def git_guard(root: Path):
             "Уберите символические ссылки из .git.",
             "unsafe_git",
         )
+        if file in ("index", "packed-refs", "config", "HEAD") and p.exists():
+            files[file] = file_stamp(p.lstat())
     for file in (
         "commondir",
         "shallow",
@@ -130,14 +135,28 @@ def git_guard(root: Path):
         )
     validate_config(read_file(git_dir / "config", 4096))
     require(read_file(git_dir / "HEAD", 100) == MAIN, "Переключитесь на основную ветку main", "branch")
-    for base in ("objects", "refs"):
-        for folder, dirs, files in os.walk(git_dir / base):
-            for name in dirs + files:
-                p = Path(folder) / name
-                require(not linked(p), "В .git/objects есть символическая ссылка.", "unsafe_git")
-                if name in files:
-                    st = p.lstat()
-                    require(p.is_file() and st.st_nlink == 1, "Недопустимый объект Git", "unsafe_git")
+    # One no-follow stat per entry, including loose objects and packs. The
+    # resulting stamp is used only by read endpoints, never to permit a write.
+    pending = [git_dir / base for base in ("objects", "refs") if (git_dir / base).is_dir()]
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                st = entry.stat(follow_symlinks=False)
+                require(
+                    not stat.S_ISLNK(st.st_mode) and not (os.name == "nt" and linked(Path(entry.path))),
+                    "В .git/objects есть символическая ссылка.",
+                    "unsafe_git",
+                )
+                if stat.S_ISDIR(st.st_mode):
+                    pending.append(entry.path)
+                else:
+                    require(
+                        stat.S_ISREG(st.st_mode) and st.st_nlink == 1,
+                        "Недопустимый объект Git",
+                        "unsafe_git",
+                    )
+                    files[entry.path] = file_stamp(st)
+    return digest(repr(sorted(files.items())).encode())
 
 
 @dataclass(frozen=True)
@@ -196,7 +215,7 @@ class History:
     def __init__(self, path: Path):
         self.path = path
         self.dot = path / ".git"
-        git_guard(path)
+        self.git_stamp = git_guard(path)
 
     @staticmethod
     def env(index: Path | None = None):
@@ -323,8 +342,10 @@ class History:
         case_check(entries)
         return entries
 
-    def read_version(self, sha: str):
+    def read_version(self, sha: str, *, only=None):
         ids = self.entries(self.version(sha))
+        if only is not None:
+            ids = {name: oid for name, oid in ids.items() if name == ".gitattributes" or name in only}
         unique = list(dict.fromkeys(ids.values()))
         reply = self.run("cat-file", "--batch", data="".join(k + "\n" for k in unique).encode())
         offset, objects = 0, {}
@@ -340,10 +361,11 @@ class History:
         check_files(files)
         return files
 
-    def snapshot(self):
+    def snapshot(self, *, paths=None):
         head = self.head()
         index = self.entries(None)
-        files = {name: read_file(p) for name, p in inventory(self.path).items()}
+        paths = inventory(self.path) if paths is None else paths
+        files = {name: read_file(p) for name, p in paths.items()}
         check_files(files)
         working = {k: object_id("blob", v) for k, v in files.items()}
         revision = digest(json.dumps([head, index, working], sort_keys=True).encode())

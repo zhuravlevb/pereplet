@@ -17,6 +17,47 @@ export function readTarget(tab) {
   return id ? { tabId: tab.id, id, article: Boolean(article) } : null
 }
 
+// Serialized into the top frame only on a toolbar click. Look at the mounted
+// project card, without a network request or reading blocks or profile data.
+export function mountedTitle(id, article, realm = globalThis) {
+  const { location, document } = realm
+  const path = article ? /^\/project\/(?:[^/]+-)?([a-f0-9]{32})\/?$/i : /^\/edit\/([a-f0-9]{32})\/?$/i
+  if (location.origin !== 'https://hsedesign.ru' || path.exec(location.pathname)?.[1] !== id) return ''
+  if (article) return document.querySelector('meta[property="og:title"]')?.content?.trim().slice(0, 150) || ''
+  const portal = document.querySelector('#lg-presentation-portal')
+  const titles = new Set()
+  for (const el of Array.from(portal?.children || []).slice(0, 12)) {
+    const key = Object.keys(el).find((k) => k.startsWith('__reactFiber$'))
+    let node = key && el[key]
+    for (let depth = 0; node && depth < 24; depth++, node = node.return) {
+      const project = node.memoizedProps?.project
+      if (project?.projectId !== id || !Array.isArray(project.title)) continue
+      const names = project.title.filter((entry) => typeof entry?.name === 'string' && entry.name.trim())
+      const title = names.find((entry) => /^ru$/i.test(entry.lang)) || names[0]
+      if (title) titles.add(title.name.trim().slice(0, 150))
+    }
+  }
+  return titles.size === 1 ? titles.values().next().value : ''
+}
+
+export async function selectTab(chrome, target) {
+  let title = ''
+  try {
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId: target.tabId, frameIds: [0] },
+      world: 'MAIN',
+      func: mountedTitle,
+      args: [target.id, target.article],
+    })
+    if (frame?.frameId === 0 && typeof frame.result === 'string') title = frame.result.trim().slice(0, 150)
+  } catch {
+    // A missing label must not block selecting a draft. Transfer checks run separately.
+  }
+  const current = readTarget(await chrome.tabs.get(target.tabId).catch(() => null))
+  if (!current || current.id !== target.id || current.article !== target.article) return
+  await chrome.storage.session.set({ binding: { ...target, title, grant: crypto.randomUUID() } })
+}
+
 export function boundSend(chrome, binding, func) {
   let documentId
   const deliver = async (job) => {

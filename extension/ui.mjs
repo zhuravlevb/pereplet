@@ -1,10 +1,12 @@
 import { html, render, nothing } from 'lit-html'
+import { until } from 'lit-html/directives/until.js'
+import { loadMedia, release, reusableImages, urlOf } from './media-loader.mjs'
 import { icon } from './icons.mjs'
 import { t, labels as l, explain } from './i18n.mjs'
 import { api } from './api.mjs'
 import { bindWords, typeset } from './typography.mjs'
 
-export { html, nothing, icon, l, t }
+export { html, nothing, icon, l, t, release, urlOf }
 export const s = {
   view: 'library',
   page: 'preview',
@@ -97,6 +99,26 @@ export function options(items, value, onChange, label, cls = '') {
 }
 export const linkName = (lib) => lib?.path?.split(/[\\/]/).filter(Boolean).at(-1) || lib?.id
 export const chooseLibrary = () => s.library || s.caps?.libraries.find((l) => l.available)?.id
+export const draftTitle = (title) => title?.trim() || t('Без названия', 'Untitled')
+export const noDraft = () => t('Черновик не выбран', 'No draft selected')
+export function draftNotice(disabled = false) {
+  if (!s.binding)
+    return html`<div class="row site-note unbound">
+    ${icon('info')}<div><strong>${noDraft()}</strong>
+      <small>${t(
+        'Откройте черновик в редакторе HSE Design и нажмите значок Pereplet на панели браузера.',
+        'Open the draft in the HSE Design editor and click the Pereplet icon on your browser toolbar.',
+      )}</small>
+    </div>
+  </div>`
+  return html`<div class="row site-note wrap">
+    <div class="row bound-title">${icon('link-2')}<div>
+      <small>${s.binding.article ? t('Проект HSE Design', 'HSE Design project') : t('Выбран черновик HSE Design', 'HSE Design draft selected')}</small>
+      <strong data-verbatim>${draftTitle(s.binding.title)}</strong>
+    </div></div>
+    ${btn('folder-down', l('pull'), () => nav.pull('hse'), 'surface', disabled)}
+  </div>`
+}
 export function destination(selected, select) {
   const libs = s.caps?.libraries || []
   return html`<div class="field"><span>${l('destination')}</span>
@@ -207,6 +229,36 @@ export function pathDialog(doc) {
 export function closeMenus() {
   document.querySelectorAll('[popover]:popover-open').forEach((menu) => menu.hidePopover())
 }
+// A top-layer hint stays visible inside the scrolling outline and the block dialog.
+export function hint(id, label, content, description) {
+  function show(e) {
+    if (e.type === 'pointerenter' && e.pointerType === 'touch') return
+    const trigger = e.currentTarget.closest('.with-hint').querySelector('button')
+    const tip = document.getElementById(id)
+    if (tip.matches(':popover-open')) return
+    const r = trigger.getBoundingClientRect()
+    tip.showPopover()
+    const above = r.top >= tip.offsetHeight + 8
+    tip.style.top = (above ? r.top - tip.offsetHeight : r.bottom) + 'px'
+    tip.style.left =
+      Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, r.left + r.width / 2 - tip.offsetWidth / 2)) +
+      'px'
+  }
+  function hide(e) {
+    if (
+      e.pointerType === 'touch' ||
+      (e.type === 'pointerleave' && e.currentTarget.matches(':has(:focus-visible)'))
+    )
+      return
+    document.getElementById(id)?.hidePopover()
+  }
+  return html`<span class="with-hint" @pointerenter=${show} @pointerleave=${hide}>
+    ${content}
+    <button class="icon hint-button" type="button" aria-label=${label} aria-describedby=${id}
+      @focus=${show} @blur=${hide} @click=${show}>${icon('info')}</button>
+    <span id=${id} class="hint" role="tooltip" popover="auto">${description}</span>
+  </span>`
+}
 export function popover(id, label, items, glyph = 'ellipsis') {
   function show(e) {
     const target = e.currentTarget
@@ -217,46 +269,45 @@ export function popover(id, label, items, glyph = 'ellipsis') {
     }
     const r = target.getBoundingClientRect()
     item.showPopover()
-    const top = r.bottom + item.offsetHeight + 12 > innerHeight ? r.top - item.offsetHeight - 4 : r.bottom + 4
+    const above = r.bottom + item.offsetHeight + 12 > innerHeight
+    const top = above ? r.top - item.offsetHeight - 4 : r.bottom + 4
     item.style.top = Math.max(8, top) + 'px'
-    item.style.left =
-      Math.max(8, Math.min(innerWidth - item.offsetWidth - 8, r.right - item.offsetWidth)) + 'px'
+    const left = Math.max(8, Math.min(innerWidth - item.offsetWidth - 8, r.right - item.offsetWidth))
+    item.style.left = left + 'px'
+    item.style.transformOrigin = r.left + r.width / 2 - left + 'px ' + (above ? 'bottom' : 'top')
     item.querySelector('button')?.focus()
   }
   return html`<button type="button" class="icon" title=${label} aria-label=${label} aria-haspopup="true"
      aria-controls=${'menu-' + id} @click=${show}>${icon(glyph)}</button>
      <div popover="auto" class="menu" id=${'menu-' + id} @click=${closeMenus}>${items}</div>`
 }
-const urls = new Set()
-export function urlOf(blob) {
-  const url = URL.createObjectURL(blob)
-  urls.add(url)
-  return url
+export function loadImages(doc) {
+  const entries = doc.validation.assets.filter((a) => a.uses).map((a) => [a.name, a])
+  const loaded = reusableImages(doc, s.shown, s.images)
+  let reported = false
+  return loadMedia(
+    entries,
+    (asset, signal) => api.media(doc, asset.name, !asset.error, signal),
+    (error) => {
+      if (
+        reported ||
+        ['missing_media', 'image', 'model', 'audio', 'weight', 'dimensions'].includes(error.message)
+      )
+        return
+      reported = true
+      toast(explain(error), true)
+    },
+    loaded,
+  )
 }
-export function release(...retained) {
-  const keep = new Set(retained.flatMap((images) => Array.from(images?.values() || [])))
-  for (const url of urls) {
-    if (keep.has(url)) continue
-    URL.revokeObjectURL(url)
-    urls.delete(url)
-  }
-}
-export async function loadImages(doc) {
-  const images = new Map()
-  const queue = doc.validation.assets.filter((a) => a.uses)
-  const worker = async () => {
-    while (queue.length) {
-      const asset = queue.shift()
-      try {
-        const blob = await api.media(doc, asset.name, !asset.error)
-        images.set(asset.name, urlOf(blob))
-      } catch (e) {
-        if (!['missing_media', 'image', 'model', 'audio', 'weight', 'dimensions'].includes(e.message)) throw e
-      }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker))
-  return images
+export function thumbnail(images, key, alt = '', fallback = nothing) {
+  const picture = (url) => (url ? html`<img src=${url} alt=${alt}>` : fallback)
+  const pending = images.pending?.get(key)
+  if (!pending) return picture(images.get(key))
+  return until(
+    pending.ready.then(picture),
+    html`<span class="media-placeholder" aria-busy="true">${icon('image')}</span>`,
+  )
 }
 export function download(blob, name) {
   const url = URL.createObjectURL(blob)

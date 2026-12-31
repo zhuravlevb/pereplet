@@ -1,10 +1,69 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { merge, sameDoc, differences } from '../extension/merge.mjs'
-import { readTarget, boundSend } from '../extension/binding.mjs'
+import { readTarget, boundSend, mountedTitle, selectTab } from '../extension/binding.mjs'
 import { fixture, addr, id } from './fixture.mjs'
 
 const base = { title: 'Книга', blocks: ['a', 'b', 'c'].map((id) => ({ id, type: 'text', text: id })) }
+test('Название берётся только из карточки выбранного черновика', () => {
+  const title = [
+    { lang: 'en', name: 'Book' },
+    { lang: 'Ru', name: '  Книга  ' },
+  ]
+  const node = (projectId, title) => ({
+    __reactFiber$test: { return: { memoizedProps: { project: { projectId, title } } } },
+  })
+  const children = [node('other', title), node(id, title)]
+  const realm = {
+    location: new URL('https://hsedesign.ru/edit/' + id),
+    document: {
+      querySelector(selector) {
+        assert.equal(selector, '#lg-presentation-portal')
+        return { children }
+      },
+    },
+  }
+  const read = Function('return (' + mountedTitle.toString() + ')')()
+  assert.equal(read(id, false, realm), 'Книга')
+  assert.equal(read('other', false, realm), '')
+  title[1].name = ' '
+  assert.equal(read(id, false, realm), 'Book')
+  children.push(node(id, [{ name: 'Другое название' }]))
+  assert.equal(read(id, false, realm), '')
+  children.pop()
+  title[0].name = ''
+  assert.equal(read(id, false, realm), '')
+  realm.location = new URL('https://example.org/edit/' + id)
+  realm.document.querySelector = () => assert.fail('wrong site')
+  assert.equal(read(id, false, realm), '')
+})
+test('Смена страницы во время выбора не связывает вкладку с чужим черновиком', async () => {
+  const tab = { id: 11, url: 'https://hsedesign.ru/edit/' + id }
+  const target = readTarget(tab)
+  const saved = []
+  const chrome = {
+    tabs: { get: async () => tab },
+    storage: { session: { set: async ({ binding }) => saved.push(binding) } },
+    scripting: {
+      executeScript: async (request) => {
+        assert.deepEqual(request.args, [id, false])
+        assert.deepEqual(request.target, { tabId: 11, frameIds: [0] })
+        return [{ frameId: 0, result: ' Книга ' }]
+      },
+    },
+  }
+  await selectTab(chrome, target)
+  assert.equal(saved[0].title, 'Книга')
+  chrome.scripting.executeScript = async () => {
+    throw Error('not mounted')
+  }
+  await selectTab(chrome, target)
+  assert.equal(saved[1].title, '')
+  assert.notEqual(saved[0].grant, saved[1].grant)
+  tab.url = 'https://hsedesign.ru/edit/' + 'f'.repeat(32)
+  await selectTab(chrome, target)
+  assert.equal(saved.length, 2)
+})
 test('Две независимые правки и повтор без записей', () => {
   const a = structuredClone(base),
     b = structuredClone(base)

@@ -44,13 +44,27 @@ function richNode(text) {
   return out
 }
 function picture(name, images, missing) {
+  const pending = images.pending?.get(name)
+  const failure = () => node('div', missing + ' · ' + name, 'missing')
+  const safe = (url) => /^(?:blob:|data:image\/(?:jpeg|png|gif);base64,)/.test(url)
   const url = images.get(name)
-  if (!url || !/^(?:blob:|data:image\/(?:jpeg|png|gif);base64,)/.test(url))
-    return node('div', missing + ' · ' + name, 'missing')
+  if (!pending && !safe(url)) return failure()
   const im = node('img')
-  im.src = url
   im.alt = name
-  im.onerror = () => im.replaceWith(node('div', missing + ' · ' + name, 'missing'))
+  im.onerror = () => im.replaceWith(failure())
+  if (pending) {
+    const { width, height } = pending.asset
+    const sized = Number.isInteger(width) && width > 0 && Number.isInteger(height) && height > 0
+    im.width = sized ? width : 16
+    im.height = sized ? height : 9
+    im.setAttribute('aria-busy', 'true')
+    im.onload = () => im.removeAttribute('aria-busy')
+    pending.ready.then((source) => {
+      if (!im.isConnected) return
+      if (safe(source)) im.src = source
+      else im.replaceWith(failure())
+    })
+  } else im.src = url
   return im
 }
 function setPaper(paper, color) {
@@ -95,9 +109,12 @@ function fitPage(host, paper, phone, compact, signal) {
 function pairImages(row) {
   const update = () => {
     const imgs = [...row.querySelectorAll('img')]
-    if (imgs.length !== 2 || imgs.some((img) => !img.naturalHeight)) return
+    if (imgs.length !== 2 || imgs.some((img) => !img.naturalHeight && !img.hasAttribute('height'))) return
     // At equal height, each image takes a share proportional to its aspect ratio.
-    for (const img of imgs) img.style.flexGrow = img.naturalWidth / img.naturalHeight
+    for (const img of imgs)
+      img.style.flexGrow = img.naturalHeight
+        ? img.naturalWidth / img.naturalHeight
+        : Number(img.getAttribute('width')) / Number(img.getAttribute('height'))
   }
   for (const img of row.querySelectorAll('img')) img.addEventListener('load', update, { once: true })
   update()

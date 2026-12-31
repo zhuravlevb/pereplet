@@ -1,6 +1,7 @@
 """Verify the opening and edit project-level art in a built MV3 extension."""
 
 import os
+import threading
 
 from artwork import picture
 from extension_e2e import EXTENSION_ORIGIN, ROOT, SCREENS, check_opening, expect, inspection_copy, run
@@ -96,8 +97,37 @@ def scenario(page, service, settings):
         page.goto(EXTENSION_ORIGIN + "/index.html")
         page.locator("input[name=key]").fill(settings.api_key)
         btn("Подключить").click()
-        page.locator(".card-body").filter(has_text="книжной ярмарки").first.click()
-        sheet.wait_for()
+        # A slow image endpoint must not block editing or change the page geometry.
+        original_file = service.file
+        gate = threading.Event()
+
+        def delayed(*args, **kwargs):
+            if kwargs.get("optimized", True):
+                assert gate.wait(timeout=20)
+            return original_file(*args, **kwargs)
+
+        def boxes():
+            return sheet.locator("img").evaluate_all(
+                "els => els.map(el => {const r = el.getBoundingClientRect();return [r.width,r.height]})"
+            )
+
+        service.file = delayed
+        try:
+            page.locator(".card-body").filter(has_text="книжной ярмарки").first.click()
+            sheet.wait_for()
+            expect(page.locator("body")).not_to_have_attribute("aria-busy", "true")
+            expect(btn("Добавить блок")).to_be_enabled()
+            expect(sheet.locator("section")).to_have_count(6)
+            expect(sheet.locator("img[aria-busy=true]").first).to_be_visible()
+            page.evaluate("document.fonts.ready")
+            pending = boxes()
+            assert len(pending) >= 5 and pending[0][1] > 0
+        finally:
+            gate.set()
+            service.file = original_file
+        expect(sheet.locator("img[aria-busy]")).to_have_count(0, timeout=20000)
+        assert boxes() == pending
+        assert sheet.locator("img").evaluate_all("els => els.every(el => el.naturalWidth > 0)")
         typography(page)
         assert "для\u00a0книжной" in page.locator(".doc-label h1").text_content()
         assert "для\u00a0книжной" in sheet.locator("h1").text_content()

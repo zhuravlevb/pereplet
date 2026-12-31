@@ -41,6 +41,9 @@ import {
   notice,
   destination,
   chooseLibrary,
+  draftNotice,
+  draftTitle,
+  noDraft,
   urlOf,
 } from './ui.mjs'
 
@@ -49,8 +52,10 @@ const keyOf = (mode, id) => mode + ':' + id
 const last = (id) => '…' + id?.slice(-8)
 const testDraft = () => t('Пробный черновик', 'Test draft')
 const jobTitle = (job) => (job.target.startsWith('model:') ? testDraft() : 'HSE Design')
-const targetLabel = (target) =>
-  target.startsWith('model:') ? testDraft() + ' ' + last(target) : 'HSE Design ' + last(target)
+const targetLabel = (job) =>
+  job.target.startsWith('model:')
+    ? testDraft() + ' ' + last(job.target)
+    : 'HSE Design · ' + draftTitle(job.body.expected?.title)
 const modeLabel = (mode) => (mode === 'model' ? testDraft() : 'HSE Design')
 const versionOptions = () => s.versions.map((v, i) => [v.sha, s.versions.length - i + '. ' + v.title])
 const modelHint = () =>
@@ -61,7 +66,18 @@ const modelHint = () =>
 function getEditor(mode, id) {
   if (mode === 'model') return new ModelEditor(store, id)
   if (!s.binding || s.binding.id !== id) throw Error('tab')
-  return { model: false, id, send: boundSend(chrome, s.binding, inEditor) }
+  const binding = s.binding
+  const send = boundSend(chrome, binding, inEditor)
+  return {
+    model: false,
+    id,
+    async send(message) {
+      const result = await send(message)
+      if (message.op === 'snapshot' && binding === s.binding && typeof result.title === 'string')
+        binding.title = result.title
+      return result
+    },
+  }
 }
 const initial = (kind, mode) => ({
   ...resetReview(),
@@ -379,10 +395,10 @@ function draftSource(m, linked) {
       <p>${modelHint()}</p>
     </div>`
   }
-  if (!m.selected) return tabGuide(m)
+  if (!m.selected) return html`<div class="stack"><strong>${noDraft()}</strong>${tabGuide(m)}</div>`
   const mismatch = m.kind === 'sync' && !linked.some((item) => item.target === keyOf('hse', m.selected))
   return html`<div class="stack">
-    <div class="row chosen-tab">${icon('link-2')} ${t('Выбрана вкладка редактора', 'Editor tab selected')} <code>${last(m.selected)}</code></div>
+    <div class="row chosen-tab">${icon('link-2')}<span>${s.binding?.article ? t('Проект', 'Project') : t('Выбран черновик', 'Selected draft')} · <strong data-verbatim>${draftTitle(s.binding?.title)}</strong></span></div>
     ${
       mismatch
         ? notice(
@@ -677,7 +693,7 @@ function review(m) {
       <div class="row wrap route">
         ${pull ? modeLabel(m.mode) : 'Pereplet'} ${icon(m.kind === 'sync' ? 'arrow-left-right' : 'arrow-right')}
         ${pull ? 'Pereplet' : modeLabel(m.mode)}
-        ${b.expected && !model ? html`<small>${last(job.target)} · ${b.expected.writable ? t('Черновик доступен', 'Draft available') : t('Только чтение', 'Read only')}</small>` : nothing}
+        ${b.expected && !model ? html`<small><span data-verbatim>${draftTitle(b.expected.title)}</span> · ${b.expected.writable ? t('Черновик доступен', 'Draft available') : t('Только чтение', 'Read only')}</small>` : nothing}
       </div>
       ${pull ? html`<p>${t('Новая папка в ', 'New folder in ')}<code>${s.caps.libraries.find((x) => x.id === m.library)?.path}</code></p>` : nothing}
     </div>
@@ -897,7 +913,7 @@ function progress(m) {
       <summary>${t('Подробности операции', 'Operation details')}${icon('chevron-down')}</summary>
       <dl class="receipt">
         <dt>${t('Операция', 'Operation')}</dt><dd>${last(job.id)}</dd>
-        <dt>${l('draft')}</dt><dd>${last(job.target)}</dd>
+        <dt>${l('draft')}</dt><dd data-verbatim>${model ? last(job.target) : draftTitle(job.body.expected?.title)}</dd>
         <dt>${t('Подтверждено', 'Confirmed')}</dt><dd>${done}</dd>
         <dt>${t('Пропущено', 'Skipped')}</dt><dd>${job.body.skipped.length}</dd>
         <dt>${t('Без ответа', 'Unconfirmed')}</dt><dd>${job.body.pending ? 1 : 0}</dd>
@@ -1030,8 +1046,8 @@ async function jobDetails(id) {
   dialog(
     job.body.desired.title,
     (_, close) => html`
-    <div class="stack"><strong>${l(job.state)}</strong>
-      <small>${targetLabel(job.target)} · ${t('Операция ', 'Operation ')}${last(id)}</small>
+    <div class="stack"><strong class="badge ${job.state}">${l(job.state)}</strong>
+      <small><span data-verbatim>${targetLabel(job)}</span> · ${t('Операция ', 'Operation ')}${last(id)}</small>
     </div>
     <details class="flow-details" ?open=${!pending}>
       <summary>${t('Ход переноса', 'Transfer history')}${icon('chevron-down')}</summary>
@@ -1101,13 +1117,15 @@ function activityRow(job) {
         ? 'square'
         : job.state === 'paused'
           ? 'pause'
-          : 'circle-alert'
-  return html`<button type="button" class="log" @click=${() => act(() => jobDetails(job.id))}>
+          : job.state === 'running'
+            ? 'refresh-cw'
+            : 'circle-alert'
+  return html`<button type="button" class="log ${job.state}" @click=${() => act(() => jobDetails(job.id))}>
     ${icon(stateIcon)}
     <span><strong>${name || l(job.kind)}</strong>
       <small class="row">${pull ? jobTitle(job) : 'Pereplet'} ${icon(job.kind === 'sync' ? 'arrow-left-right' : 'arrow-right')} ${pull ? 'Pereplet' : jobTitle(job)}</small>
     </span>
-    <span class="log-status"><strong>${l(job.state)}</strong><small>${date(job.updated, true)}</small></span>
+    <span class="log-status"><strong class="badge">${l(job.state)}</strong><small>${date(job.updated, true)}</small></span>
     ${icon('chevron-right')}
   </button>`
 }
@@ -1128,14 +1146,7 @@ export function activityView() {
       }
       ${s.activity.map(activityRow)}
     </div>
-    ${
-      s.binding
-        ? html`<div class="row site-note wrap">
-      <span class="row">${icon('link-2')} HSE Design <code>${last(s.binding.id)}</code></span>
-      ${btn('folder-down', l('pull'), () => pull('hse'), 'surface')}
-    </div>`
-        : nothing
-    }
+    ${draftNotice()}
     ${
       s.models.length
         ? html`<section class="test-drafts">

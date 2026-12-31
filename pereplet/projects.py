@@ -29,6 +29,7 @@ from .paths import (
     require,
     write_atomic,
 )
+from .views import ReadCache, WorkingView
 
 
 class Studio:
@@ -46,6 +47,7 @@ class Studio:
             "Служебные файлы должны находиться вне репозитория",
         )
         self.data = data
+        self._reads = ReadCache()
         (data / "locks").mkdir(exist_ok=True, parents=True)
         self.journal = Journal(data / "state.sqlite3")
 
@@ -61,7 +63,7 @@ class Studio:
         require(ID.fullmatch(pid), "Неверный ID проекта")
         key = digest(as_json([lib.id, pid]))
         try:
-            with FileLock(self.data / "locks" / (key + ".lock"), timeout=10):
+            with FileLock(self.data / "locks" / (key + ".lock"), timeout=10, poll_interval=0.005):
                 yield
         except Timeout:
             raise Problem(
@@ -89,6 +91,7 @@ class Studio:
                 folders = list(parent.iterdir())
             except OSError:
                 continue
+            linked_projects = self.journal.linked_projects(lib.id)
             for folder in folders:
                 pid = folder.name
                 if (
@@ -104,42 +107,10 @@ class Studio:
                     continue
                 try:
                     with self.project(lib.id, pid, trashed=trash) as h:
-                        snap = h.snapshot()
-                        meta, blocks = model.parse(snap.files)
-                        report = model.validate(snap.files)
-                        thumb = meta.get("cover") or next(
-                            (
-                                name
-                                for b in blocks
-                                if isinstance(b.get("files"), list)
-                                for name in b["files"]
-                                if isinstance(name, str)
-                                and media.is_image(name)
-                                and media.ORIGINAL + name in snap.files
-                            ),
-                            None,
-                        )
-                        modified = max(
-                            [
-                                int((h.path / n).stat().st_mtime * 1000)
-                                for n in snap.files
-                                if (h.path / n).exists()
-                            ],
-                            default=0,
-                        )
-                        links = self.journal.links(lib.id, pid)
+                        view = WorkingView(h, self._reads)
+                        card = self._reads.read(("card", view.key), lambda: self._card(view))
                         result.append(
-                            dict(
-                                library_id=lib.id,
-                                project_id=pid,
-                                title=meta["title"],
-                                thumbnail=thumb,
-                                date=modified,
-                                count=len(blocks),
-                                issues=len(report["issues"]),
-                                linked=bool(links),
-                                **snap.status(),
-                            )
+                            dict(library_id=lib.id, project_id=pid, linked=pid in linked_projects, **card)
                         )
                 except (Problem, OSError, UnicodeError, ValueError, TypeError) as err:
                     result.append(
@@ -152,6 +123,30 @@ class Studio:
                         )
                     )
         return sorted(result, key=lambda x: -x["date"])
+
+    @staticmethod
+    def _card(view):
+        snap = view.snapshot()
+        meta, blocks = model.parse(snap.files)
+        report = model.validate(snap.files)
+        thumb = meta.get("cover") or next(
+            (
+                name
+                for b in blocks
+                if isinstance(b.get("files"), list)
+                for name in b["files"]
+                if isinstance(name, str) and media.is_image(name) and media.ORIGINAL + name in snap.files
+            ),
+            None,
+        )
+        return dict(
+            title=meta["title"],
+            thumbnail=thumb,
+            date=view.modified,
+            count=len(blocks),
+            issues=len(report["issues"]),
+            **snap.status(),
+        )
 
     def _create(self, lid: str, prepare: Callable, pid: str | None = None):
         lib = self.library(lid)
@@ -256,8 +251,13 @@ class Studio:
 
     def get(self, lid, pid, version=None):
         with self.project(lid, pid) as h:
-            snap = h.snapshot()
-            return self._result(lid, pid, snap, self._version(h, snap, version), version)
+            view = WorkingView(h, self._reads)
+
+            def build():
+                snap = view.snapshot()
+                return self._result(lid, pid, snap, self._version(h, snap, version), version)
+
+            return self._reads.read(("document", view.key, version), build)
 
     def status(self, lid, pid):
         with self.project(lid, pid) as h:
@@ -268,14 +268,12 @@ class Studio:
     def file(self, lid, pid, name, version=None, *, optimized=True, revision=None):
         name = asset_name(name)
         with self.project(lid, pid) as h:
-            if version:
-                files = h.read_version(version)
-            else:
-                snap = h.snapshot()
-                if revision:
-                    snap.expect(revision)
-                files = snap.files
             key = media.transport_file(name) if optimized else media.ORIGINAL + name
+            names = {key, media.ORIGINAL + name, media.CATALOG} if optimized else {key}
+            if version:
+                files = h.read_version(version, only=names)
+            else:
+                files = WorkingView(h, self._reads).files(names, revision)
             require(key in files, f"Нет файла {name}", "missing_media", 404)
             if optimized:
                 report = media.describe(files, [name])[0]
@@ -414,12 +412,17 @@ class Studio:
 
     def versions(self, lid, pid):
         with self.project(lid, pid) as h:
-            return h.versions()
+            return self._reads.read(("versions", h.path, h.git_stamp), h.versions)
 
     def compare(self, lid, pid, before: str, after: str | None = None):
         with self.project(lid, pid) as h:
-            return model.compare(
-                h.read_version(before), h.read_version(after) if after else h.snapshot().files
+            view = None if after else WorkingView(h, self._reads)
+            key = (h.path, h.git_stamp) if after else view.key
+            return self._reads.read(
+                ("compare", key, before, after),
+                lambda: model.compare(
+                    h.read_version(before), h.read_version(after) if after else view.snapshot().files
+                ),
             )
 
     def restore(self, lid, pid, revision, version):

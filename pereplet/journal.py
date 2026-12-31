@@ -70,6 +70,13 @@ class Journal:
             409,
         )
 
+    def linked_projects(self, lib):
+        # Cards need only membership, not each draft's complete merge base.
+        with self.db() as db:
+            return {
+                row[0] for row in db.execute("SELECT DISTINCT project FROM links WHERE library=?", (lib,))
+            }
+
     def links(self, lib, pid):
         with self.db() as db:
             rows = db.execute(

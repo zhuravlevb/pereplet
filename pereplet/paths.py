@@ -231,7 +231,11 @@ def read_file(path: Path, cap=MAX_FILE):
     return data
 
 
-def inventory(root: Path) -> dict[str, Path]:
+def file_stamp(st: os.stat_result):
+    return (st.st_dev, st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def inventory(root: Path, *, stamps=None) -> dict[str, Path]:
     """Build a bounded, collision-free file list before reading any contents."""
     files, seen = {}, set()
     total = 0
@@ -265,6 +269,8 @@ def inventory(root: Path) -> dict[str, Path]:
                     "Один файл может весить до 128 МиБ, вся работа — до 512 МиБ.",
                 )
                 files[rel] = path
+                if stamps is not None:
+                    stamps[rel] = file_stamp(st)
 
     require(root.is_dir() and not linked(root), "Проект не найден", "missing", 404)
     walk(root)

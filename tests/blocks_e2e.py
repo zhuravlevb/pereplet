@@ -137,6 +137,7 @@ def scenario(page, service, settings):
         assert page.locator("dialog[open]").count() == 0
         # Test literal source lengths, alternative block styles and a portrait
         # next to a landscape without saving generated variants in the project.
+        expect(sheet.locator("img[aria-busy]")).to_have_count(0, timeout=20000)
         sheet.evaluate(
             """async (host,fbx)=>{
           const {doc,images}=host.last, [text,medium,title,quote,image,pair]=doc.blocks

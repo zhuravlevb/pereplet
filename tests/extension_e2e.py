@@ -94,6 +94,7 @@ def check_opening(page):
     expect(opening.locator("button, [role=button], a")).to_have_count(0)
     expect(opening.locator("h1")).to_have_text("Навигация для книжной ярмарки «Поле»")
     expect(opening.locator("img")).to_be_visible()
+    expect(page.locator("pereplet-preview img[aria-busy]")).to_have_count(0, timeout=20000)
     layout = opening.evaluate(
         """async (el) => {
             const cover = el.querySelector('img')
@@ -305,10 +306,9 @@ def test_ui(page, service, settings):
     def btn(label):
         return page.get_by_role("button", name=label, exact=True).first
 
-    def accent(control, dark=False):
-        mint, pine = "rgb(189, 239, 200)", "rgb(20, 34, 25)"
-        expect(control).to_have_css("color", mint if dark else pine)
-        expect(control).to_have_css("background-color", pine if dark else mint)
+    def accent(control):
+        expect(control).to_have_css("color", "rgb(5, 5, 5)")
+        expect(control).to_have_css("background-color", "rgb(34, 234, 127)")
 
     def shot(name):
         page.evaluate("document.fonts.ready")
@@ -420,8 +420,8 @@ def test_ui(page, service, settings):
         folders.select_option("")
         sort.select_option("date")
         btn("Тёмная").click()
-        accent(primary, dark=True)
-        expect(page.locator(".status-symbol.clean svg").first).to_have_css("color", "rgb(189, 239, 200)")
+        accent(primary)
+        expect(page.locator(".status-symbol.clean svg").first).to_have_css("color", "rgb(34, 234, 127)")
         page.mouse.move(0, 0)
         shot("03-library-dark")
         size(390, 844)
@@ -474,7 +474,7 @@ def test_ui(page, service, settings):
         shot("08-preview")
         btn("Тёмная").click()
         page.mouse.move(0, 0)
-        accent(btn("Перенести"), dark=True)
+        accent(btn("Перенести"))
         shot("34-outline-dark")
         btn("Светлая").click()
         btn("Изменить · 1").click()
@@ -487,7 +487,7 @@ def test_ui(page, service, settings):
         page.locator(".version").first.wait_for()
         expect(page.locator(".version")).to_have_count(2)
         btn("Тёмная").click()
-        accent(page.locator(".version.selected"), dark=True)
+        accent(page.locator(".version.selected"))
         expect(btn("Превью")).to_be_visible()
         expect(btn("Перенести")).to_have_count(0)
         page.mouse.move(0, 0)
@@ -568,7 +568,7 @@ def test_ui(page, service, settings):
         page.mouse.move(0, 0)
         shot("31-progress-dark")
         btn("Открыть в Pereplet").wait_for(timeout=90000)
-        accent(btn("Открыть в Pereplet"), dark=True)
+        accent(btn("Открыть в Pereplet"))
         btn("Светлая").click()
         accent(btn("Открыть в Pereplet"))
         resumed = service.journal.jobs(held[0]["id"])

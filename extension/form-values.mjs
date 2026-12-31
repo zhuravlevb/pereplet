@@ -1,6 +1,43 @@
 // UI inputs accept the common values an author gets from the share menu.
 // Only the canonical URL or ID enters the project. HTML is never mounted.
 import { imageFile, assetLimit } from './contracts.mjs'
+import { richParts } from './model.mjs'
+
+// The interchange format forbids nested spans. Split an existing highlight
+// at the selection boundaries so recolouring a word preserves its neighbours.
+export function highlightEdit(value, from, to, color) {
+  if (!/^#[a-f\d]{6}$/i.test(color)) throw Error('color')
+  const phrase = value.slice(from, to)
+  if (!phrase.trim()) throw Error('selection')
+  const close = '</span>'
+  const before = value.slice(0, from)
+  const start = before.lastIndexOf('<span ')
+  const open =
+    start < 0
+      ? null
+      : /^<span style=" *background(?:-color)? *: *(#[a-f\d]{6}) *;? *">/i.exec(before.slice(start))
+  const end = value.indexOf(close, from)
+  let left = ''
+  let right = ''
+  let apply = true
+  if (open && start > before.lastIndexOf(close) && end >= to) {
+    apply = open[1].toUpperCase() !== color.toUpperCase()
+    if (start + open[0].length === from) from = start
+    else left = close
+    if (end === to) to += close.length
+    else right = open[0]
+  }
+  if (apply) {
+    left += `<span style="background: ${color.toUpperCase()}">`
+    right = close + right
+  }
+  const replacement = left + phrase + right
+  const result = value.slice(0, from) + replacement + value.slice(to)
+  if (result.length > 2400) throw Error('length')
+  richParts(result)
+  const anchor = from + left.length
+  return { from, to, replacement, anchor, focus: anchor + phrase.length }
+}
 
 export function embedURL(value) {
   let link = value.trim()

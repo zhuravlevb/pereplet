@@ -72,11 +72,11 @@ export function reviewTypography(open, save) {
     `,
     diff !== nothing ? l('save') : null,
     async () => {
-      await api.edit(doc, {
+      const saved = await api.edit(doc, {
         ...typed,
         message: t('Кавычки, тире и неразрывные пробелы', 'Quotation marks, dashes and nonbreaking spaces'),
       })
-      await open(doc)
+      await open(doc, 0, saved)
     },
   )
 }

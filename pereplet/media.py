@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import io
 import warnings
+from collections import OrderedDict
 from pathlib import Path
+from threading import Lock
 
 from PIL import Image, ImageOps, ImageSequence
 
@@ -18,6 +20,25 @@ ORIGINAL = "assets/originals/"
 COPY = "assets/optimized/"
 CATALOG = "assets/catalog.json"
 TYPES = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".gif": "GIF"}
+
+# Keep only small, successful inspection results, never files, paths or names.
+# The key is computed from the actual bytes, not the catalogue or an mtime.
+_inspections = OrderedDict()
+_inspection_lock = Lock()
+
+
+def _inspect_once(kind, data, inspect):
+    key = (kind, digest(data))
+    with _inspection_lock:
+        if key in _inspections:
+            _inspections.move_to_end(key)
+            return _inspections[key].copy()
+    result = inspect()
+    with _inspection_lock:
+        _inspections[key] = result.copy()
+        if len(_inspections) > 1024:
+            _inspections.popitem(last=False)
+    return result
 
 
 def is_image(name: str):
@@ -32,7 +53,7 @@ def inspect_asset(name: str, data: bytes, *, transport: bool = True):
     asset_name(name)
     if is_image(name):
         return inspect_image(name, data, transport=transport)
-    return binary.inspect(name, data)
+    return _inspect_once(Path(name).suffix.lower(), data, lambda: binary.inspect(name, data))
 
 
 def inspect_image(name: str, data: bytes, *, transport: bool = True):
@@ -40,6 +61,10 @@ def inspect_image(name: str, data: bytes, *, transport: bool = True):
     if transport:
         require(len(data) <= MAX_TRANSFER, f"{name} · копия больше 16 МиБ", "weight")
     fmt = TYPES[Path(filename).suffix.lower()]
+    return _inspect_once(fmt, data, lambda: _decode_image(name, data, fmt))
+
+
+def _decode_image(name: str, data: bytes, fmt: str):
     try:
         with warnings.catch_warnings(), Image.open(io.BytesIO(data), formats=[fmt]) as im:
             warnings.simplefilter("error", Image.DecompressionBombWarning)

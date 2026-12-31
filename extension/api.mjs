@@ -12,7 +12,7 @@ export const useKey = (value) => {
   key = value.trim()
 }
 
-export async function request(path, data, raw = false, credential = key) {
+export async function request(path, data, raw = false, credential = key, signal) {
   check(credential, 'noKey')
   // The URL parser resolves parent segments (also %2e%2e). A pair of
   // literal dots inside an encoded title or filename is harmless.
@@ -30,6 +30,7 @@ export async function request(path, data, raw = false, credential = key) {
     referrerPolicy: 'no-referrer',
     signal: AbortSignal.timeout(data ? 120000 : 30000),
   }
+  if (signal) options.signal = AbortSignal.any([signal, options.signal])
   if (data !== undefined) {
     options.method = 'POST'
     if (data instanceof FormData) options.body = data
@@ -75,7 +76,7 @@ export const api = {
     request(pathOf(doc) + '/compare?before=' + encode(before) + (after ? '&after=' + encode(after) : '')),
   action: (doc, action, data = {}, raw = false) =>
     request(pathOf(doc) + '/' + action, { revision: doc.revision, ...data }, raw),
-  media: (doc, name, opt = true) =>
+  media: (doc, name, opt = true, signal) =>
     request(
       pathOf(doc) +
         '/media/' +
@@ -85,6 +86,8 @@ export const api = {
         (doc.version ? '&version=' + encode(doc.version) : '&revision=' + encode(doc.revision)),
       undefined,
       true,
+      key,
+      signal,
     ),
   jobs: () => request('/jobs'),
   job: (id) => request('/jobs/' + encode(id)),

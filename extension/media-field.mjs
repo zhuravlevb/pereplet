@@ -1,4 +1,4 @@
-import { html, t, ib, icon, options, nothing } from './ui.mjs'
+import { html, t, ib, icon, options, nothing, thumbnail } from './ui.mjs'
 import { bytes, explain } from './i18n.mjs'
 import { imageFile } from './contracts.mjs'
 import { mediaRules, validatePick } from './form-values.mjs'
@@ -90,7 +90,12 @@ export function mediaField(type, original, images, poster = false) {
         rows,
         (row) => row,
         (row, i) => {
-          const thumb = row.file ? row.preview : imageFile(row.name) && images.get(row.name)
+          const thumb =
+            row.file && row.preview
+              ? html`<img src=${row.preview} alt="">`
+              : !row.file && imageFile(row.name)
+                ? thumbnail(images, row.name, '', icon(shape))
+                : icon(shape)
           return html`<div class="row file-row">
           ${
             rows.length > 1
@@ -103,7 +108,7 @@ export function mediaField(type, original, images, poster = false) {
               : nothing
           }
           <label class="image-input">
-            ${thumb ? html`<img src=${thumb} alt="">` : icon(shape)}
+            ${thumb}
             <span>${row.name}${row.file ? html`<small>${bytes(row.file.size)}</small>` : nothing}</span>
             ${icon(row.file ? 'check' : 'replace')}
             <input type="file" aria-label=${t('Заменить ', 'Replace ') + row.name} accept=${accept} @change=${(e) => pick(e, row)}>

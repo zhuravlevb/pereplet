@@ -1,7 +1,7 @@
 // Cover and page color belong to project.json. They never occupy a block.
 import { api } from './api.mjs'
 import { bytes, explain, language } from './i18n.mjs'
-import { btn, dialog, download, html, ib, icon, input, l, nothing, t, toast } from './ui.mjs'
+import { btn, dialog, download, html, ib, icon, input, l, nothing, t, toast, thumbnail } from './ui.mjs'
 
 const color = /^#[a-f\d]{6}$/i
 const white = '#ffffff'
@@ -165,8 +165,8 @@ export function editAppearance(doc, images, reopen) {
         toast(explain('same'))
         return
       }
-      await api.edit(doc, change, file ? new Map([[name, file]]) : undefined)
-      await reopen(doc)
+      const saved = await api.edit(doc, change, file ? new Map([[name, file]]) : undefined)
+      await reopen(doc, 0, saved)
       toast(l('saved'))
     },
   )
@@ -184,7 +184,7 @@ export function appearanceDiff(diff, oldImages, newImages, leftLabel, rightLabel
       ([info, images, label]) => html`<div>
       <small class="narrow-only">${label}</small>
       <div class="paper-sample" style=${'background-color:' + validColor(info.background)}>
-        ${images.has(info.cover) ? html`<img src=${images.get(info.cover)} alt=${l('cover')}>` : nothing}
+        ${thumbnail(images, info.cover, l('cover'))}
       </div>
       <small>${info.cover || t('Без обложки', 'No cover')}</small>
       <span class="row">${swatch(info.background)} ${l('background')} ${validColor(info.background).toUpperCase()}</span>

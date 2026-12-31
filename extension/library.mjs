@@ -1,6 +1,7 @@
 import { zipSync } from 'fflate'
 import sample from 'pereplet:sample'
 import { imageFile } from './contracts.mjs'
+import { loadMedia } from './media-loader.mjs'
 import { api } from './api.mjs'
 import { normalize, uniqueNames, parse, measure } from './model.mjs'
 import { bytes, date, count, explain, language } from './i18n.mjs'
@@ -20,6 +21,8 @@ import {
   input,
   destination,
   chooseLibrary,
+  draftNotice,
+  thumbnail,
   linkName,
   options,
   pathDialog,
@@ -53,8 +56,13 @@ const statusIcon = {
 export async function library() {
   const [caps, items] = await Promise.all([api.capabilities(), api.list(s.trash)])
   release()
+  const thumbnails = loadMedia(
+    items.filter((item) => item.thumbnail && !s.trash).map((item) => [item, item]),
+    (item, signal) => api.media(item, item.thumbnail, false, signal),
+  )
   Object.assign(s, {
     caps,
+    thumbnails,
     items,
     ready: true,
     error: '',
@@ -69,21 +77,6 @@ export async function library() {
   })
   if (!caps.libraries.find((x) => x.id === s.library && x.available)) s.library = ''
   nav.render()
-  const queue = items.filter((x) => x.thumbnail && !s.trash)
-  const worker = async () => {
-    while (queue.length && s.items === items && s.view === 'library') {
-      const item = queue.shift()
-      try {
-        const blob = await api.media(item, item.thumbnail, false)
-        if (s.items !== items || s.view !== 'library') return
-        item.image = urlOf(blob)
-        nav.render()
-      } catch {
-        item.image = null
-      }
-    }
-  }
-  for (let i = 0; i < 3; i++) void worker()
 }
 function create() {
   let selected = chooseLibrary()
@@ -98,7 +91,7 @@ function create() {
       s.library = ''
       s.search = ''
       s.trash = false
-      await nav.open(created)
+      await nav.open(created, 0, created)
     },
   )
 }
@@ -124,7 +117,7 @@ export function rename(doc, duplicate = false) {
           s.library = ''
         }
         await library()
-      } else await nav.open(result)
+      } else await nav.open(result, 0, result)
       toast(duplicate ? t('Копия создана', 'Copy created') : l('saved'))
     },
   )
@@ -344,7 +337,7 @@ export function importDialog() {
       s.trash = false
       s.search = ''
       s.library = ''
-      await nav.open(doc)
+      await nav.open(doc, 0, doc)
       toast(
         doc.import_history === 'preserved'
           ? t('История сохранена', 'History preserved')
@@ -453,7 +446,7 @@ function tile(item) {
       ${s.trash ? ib('archive-restore', l('undo'), open) : cardMenu(item)}
     </div>
     <button type="button" class="card-body" @click=${open}>
-      ${!s.trash && item.thumbnail ? html`<div class="thumb">${item.image ? html`<img src=${item.image} alt="">` : nothing}</div>` : nothing}
+      ${!s.trash && item.thumbnail ? html`<div class="thumb">${thumbnail(s.thumbnails, item)}</div>` : nothing}
       <div class="card-info">
         <h2>${item.title}</h2>
         <span class="card-meta">${
@@ -466,7 +459,7 @@ function tile(item) {
               : html`
             <time>${date(item.date)}</time>
             ${s.caps.libraries.length > 1 && !s.library ? html`<span>${linkName(lib)}</span>` : nothing}
-            ${!['clean', 'empty'].includes(state) ? html`<span>${l(state)}</span>` : nothing}`
+            ${!['clean', 'empty'].includes(state) ? html`<span class="badge ${state}">${l(state)}</span>` : nothing}`
         }</span>
       </div>
     </button>
@@ -502,13 +495,7 @@ export function libraryView() {
       </div>
     </div>
     ${offline.map((lib) => notice(t('Диск недоступен', 'Drive unavailable') + ' · ' + lib.path, 'warn'))}
-    ${
-      s.binding && !s.trash
-        ? html`<div class="row site-note wrap">
-      <span class="row">${icon('link-2')} ${t('Выбран черновик HSE Design', 'HSE Design draft selected')} <code>${s.binding.id.slice(-8)}</code></span>
-      ${btn('folder-down', l('pull'), () => nav.pull('hse'), 'surface', !hasFolder)}</div>`
-        : nothing
-    }
+    ${s.trash ? nothing : draftNotice(!hasFolder)}
     <div class="row tools">
       <div class="row">
         <label class="search">${icon('search')}<input name="search" type="search" autocomplete="off" .value=${s.search} placeholder=${t('Поиск', 'Search')}

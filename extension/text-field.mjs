@@ -3,8 +3,19 @@
 import { html, t, ib, btn, nothing } from './ui.mjs'
 import { blockLabel } from './i18n.mjs'
 import { safeLink } from './model.mjs'
+import { highlightEdit } from './form-values.mjs'
 
 const field = (event) => event.currentTarget.form.elements.text
+const tooLong = () =>
+  t(
+    'Вместе с разметкой текст должен занимать до 2400 знаков.',
+    'Keep the text and markup within 2,400 characters.',
+  )
+function report(input, message) {
+  input.setCustomValidity(message)
+  input.reportValidity()
+  input.setCustomValidity('')
+}
 function wrap(input, startTag, endTag, label = '') {
   const { selectionStart: from, selectionEnd: to, value } = input
   const inside = value.slice(from, to) || label
@@ -18,14 +29,7 @@ function wrap(input, startTag, endTag, label = '') {
   } else {
     const replacement = startTag + inside + endTag
     if (value.length + from - to + replacement.length > input.maxLength) {
-      input.setCustomValidity(
-        t(
-          'Вместе с разметкой текст должен занимать до 2400 знаков.',
-          'Keep the text and markup within 2,400 characters.',
-        ),
-      )
-      input.reportValidity()
-      input.setCustomValidity('')
+      report(input, tooLong())
       return false
     }
     input.setRangeText(replacement, from, to)
@@ -35,6 +39,50 @@ function wrap(input, startTag, endTag, label = '') {
   input.dispatchEvent(new Event('input', { bubbles: true }))
   input.focus()
   return true
+}
+function highlight(e) {
+  const input = field(e)
+  const hex = input.form.querySelector('.highlight-hex')
+  const color = '#' + hex.value.trim().replace(/^#/, '').toUpperCase()
+  let edit
+  try {
+    edit = highlightEdit(input.value, input.selectionStart, input.selectionEnd, color)
+  } catch (error) {
+    if (error.message === 'color')
+      return report(hex, t('Введите цвет в формате #RRGGBB.', 'Enter a color as #RRGGBB.'))
+    return report(
+      input,
+      error.message === 'length'
+        ? tooLong()
+        : t('Выделите фразу, не захватывая теги разметки.', 'Select a phrase without including markup tags.'),
+    )
+  }
+  hex.value = color
+  input.setRangeText(edit.replacement, edit.from, edit.to)
+  input.setSelectionRange(edit.anchor, edit.focus)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  input.focus()
+}
+function highlighter() {
+  const label = t('Цвет выделения', 'Highlight color')
+  return html`<div class="row highlighter">
+    ${ib('highlighter', t('Выделить цветом', 'Highlight'), highlight)}
+    <input type="color" value="#eadf00" aria-label=${label} title=${label} @input=${(e) => {
+      e.target.form.querySelector('.highlight-hex').value = e.target.value.toUpperCase()
+    }}>
+    <input class="highlight-hex" type="text" aria-label=${label + ' (HEX)'} value="#EADF00" maxlength="7" spellcheck="false"
+      autocomplete="off" @input=${(e) => {
+        const hex = e.target.value.trim()
+        if (/^#?[a-f\d]{6}$/i.test(hex))
+          e.target.form.querySelector('.highlighter [type=color]').value = '#' + hex.replace(/^#/, '')
+      }}
+      @keydown=${(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          highlight(e)
+        }
+      }}>
+  </div>`
 }
 function showLink(e) {
   const box = e.currentTarget.form.querySelector('.inline-link')
@@ -71,7 +119,7 @@ function controls() {
   return html`<div class="row text-tools" role="group" aria-label=${t('Формат текста', 'Text formatting')}>
     ${action('bold', t('Жирный', 'Bold'), '<span style="font-weight: 800">', '</span>')}
     ${action('italic', t('Курсив', 'Italic'), '<em>', '</em>')}
-    ${action('highlighter', t('Выделить цветом', 'Highlight'), '<span style="background: #EADF00">', '</span>')}
+    ${highlighter()}
     ${action('heading-3', t('Подзаголовок', 'Subheading'), '<h3>', '</h3>')}
     ${ib('link-2', t('Добавить ссылку', 'Add link'), showLink)}
   </div>

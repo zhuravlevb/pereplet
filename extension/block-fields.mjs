@@ -1,6 +1,6 @@
 import { keyed } from 'lit-html/directives/keyed.js'
 import { repeat } from 'lit-html/directives/repeat.js'
-import { html, t, btn, ib, options, nothing } from './ui.mjs'
+import { html, t, btn, ib, hint, options, nothing } from './ui.mjs'
 import { blockLabel, language } from './i18n.mjs'
 import { types, single } from './contracts.mjs'
 import { defaultColor } from './post.mjs'
@@ -305,10 +305,19 @@ export function blockFields(b, doc, images) {
   const view = (draw, version) => html`
     ${!b.type ? options(choices, type, (value) => change(value, draw), t('Тип блока', 'Block type'), 'wide') : nothing}
     ${keyed(type, active.view(draw))}
-    <div class="block-options ${version ? '' : 'simulation'}">
-      ${field(t('Пункт меню', 'Menu label'), 'anchor', b.anchor, 60)}
-      ${version}
+    <div class="field block-options">
+      ${hint(
+        'anchor-hint',
+        t('Что такое пункт меню?', 'What is a menu label?'),
+        html`<label for="block-anchor">${t('Пункт меню', 'Menu label')}</label>`,
+        t(
+          'По этому названию читатель перейдёт к блоку из меню презентации. Укажите уникальное название до 60 знаков или оставьте поле пустым.',
+          'Readers can jump to this block from the presentation menu. Enter a unique label of up to 60 characters or leave it blank.',
+        ),
+      )}
+      <input id="block-anchor" name="anchor" aria-describedby="anchor-hint" maxlength="60" .value=${b.anchor ?? ''} autocomplete="off">
     </div>
+    ${version ? html`<div class="version-field">${version}</div>` : nothing}
   `
   return { view, read: (data) => active.read(data), clear: () => active.clear() }
 }

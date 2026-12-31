@@ -34,14 +34,20 @@ function paint(el, b) {
   el.style.color = panelInk(color)
   return el
 }
-function track(name, url, en) {
+function track(name, images, en) {
   const box = node('div', undefined, 'track')
   box.append(icon('audio-lines'), node('span', name))
   const audio = node('audio')
   audio.controls = true
   audio.preload = 'metadata'
   audio.setAttribute('aria-label', name)
-  if (url?.startsWith('blob:')) {
+  const load = (url) => {
+    box.removeAttribute('aria-busy')
+    if (!url?.startsWith('blob:')) {
+      if (globalThis.chrome?.runtime?.id)
+        box.append(node('small', en ? 'Missing file' : 'Нет файла', 'missing'))
+      return
+    }
     audio.src = url
     audio.onplay = () => {
       for (const other of audio.getRootNode().querySelectorAll('audio')) if (other !== audio) other.pause()
@@ -49,8 +55,14 @@ function track(name, url, en) {
     audio.onerror = () =>
       audio.replaceWith(node('small', en ? 'Cannot play track' : 'Не удалось воспроизвести', 'missing'))
     box.append(audio)
-  } else if (globalThis.chrome?.runtime?.id)
-    box.append(node('small', en ? 'Missing file' : 'Нет файла', 'missing'))
+  }
+  const pending = images.pending?.get(name)
+  if (pending) {
+    box.setAttribute('aria-busy', 'true')
+    pending.ready.then((url) => {
+      if (box.isConnected) load(url)
+    })
+  } else load(images.get(name))
   return box
 }
 function remoteMedia(b, en) {
@@ -138,11 +150,19 @@ function mesh(b, en, pic, images, lifetime) {
   btn.type = 'button'
   btn.append(icon('rotate-3d'), node('span', en ? 'View in 3D' : 'Открыть в 3D'))
   const stage = node('div', undefined, 'mesh-stage')
-  const source = images.get(name)
   const supported = !!globalThis.chrome?.runtime?.id
-  if (supported && source?.startsWith('blob:')) controls.append(btn)
-  else if (supported) status.className = 'missing'
   controls.append(status)
+  const load = (source) => {
+    if (!supported || lifetime.aborted) return
+    status.removeAttribute('aria-busy')
+    if (source?.startsWith('blob:')) controls.prepend(btn)
+    else status.className = 'missing'
+  }
+  const pending = images.pending?.get(name)
+  if (pending) {
+    status.setAttribute('aria-busy', 'true')
+    pending.ready.then(load)
+  } else load(images.get(name))
   box.append(preview, controls)
   let playing = null
   const stop = () => {
@@ -169,7 +189,7 @@ function mesh(b, en, pic, images, lifetime) {
     try {
       const { viewMesh } = await import(chrome.runtime.getURL('mesh.js'))
       if (request.signal.aborted) return
-      await viewMesh(stage, source, name, request.signal)
+      await viewMesh(stage, images.get(name), name, request.signal)
       if (!request.signal.aborted)
         status.textContent = typesetText(
           en
@@ -213,7 +233,7 @@ export function extended(b, { en, pic, images, lifetime }) {
   }
   if (b.type === 'audio' && b.files?.length) {
     const group = node('div', undefined, 'tracks')
-    for (const name of b.files) group.append(track(name, images.get(name), en))
+    for (const name of b.files) group.append(track(name, images, en))
     return group
   }
   if (['audio', 'video'].includes(b.type)) return remoteMedia(b, en)

@@ -119,11 +119,11 @@ for (const [lang, action, description] of [
 for (const size of [16, 32, 48, 128]) {
   const file = 'icon' + size + '.png'
   const source = svg('panels-top-left')
-    .replace('currentColor', '#142219')
+    .replace('currentColor', '#050505')
     .replace('viewBox="0 0 24 24"', 'viewBox="-4 -4 32 32"')
   write(
     dest + file,
-    new Resvg(source, { fitTo: { mode: 'width', value: size }, background: '#BDEFC8' }).render().asPng(),
+    new Resvg(source, { fitTo: { mode: 'width', value: size }, background: '#22EA7F' }).render().asPng(),
   )
   files.push(file)
 }
